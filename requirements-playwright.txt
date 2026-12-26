@@ -1,0 +1,3 @@
+# Optional headless rendering support for JavaScript-heavy pages.
+# Install with: pip install -r requirements-playwright.txt && python -m playwright install chromium
+playwright>=1.49,<2
