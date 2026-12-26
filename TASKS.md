@@ -7,6 +7,10 @@
 - [x] Implement and verify BM25, exact matching and version ranking
 - [x] Verify Flask contract and measure retrieval on controlled fixtures
 - [ ] Validate a real generated test site with Member 2's safe adapter
-- [ ] Validate broader public primary-source discovery
+- [x] Validate Crossref and GitHub public discovery on live primary-source probes
+- [x] Evaluate CPU semantic retrieval, equal-weight fusion and adaptive ranking
+- [x] Add named-date, release-state and comparison handling
+- [x] Verify bounded link expansion through the Flask endpoint and shared adapter double
+- [x] Add reproducible local evaluation and JSON regression comparison
 - [ ] Run the official smoke check when all three endpoints are integrated
-- [ ] Review P0 before beginning P1
+- [ ] Run permitted official practice after shared integration and explicit submission approval

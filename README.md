@@ -29,8 +29,16 @@ The demo binds to localhost and serves `/find`. For integrated use, register its
 
 BM25 ranks candidate descriptions, titles and headings. Bounded adjustments favor matching titles, identifiers and software versions. Publication dates can inform recency and historical ranking when supplied. The outward `trust` value is an uncalibrated neutral 0.5, and `role` is accepted but unused in P0.
 
-The free MediaWiki Action API searches English Wikipedia. That scope limits recall for primary documents such as official release notes and original filings. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Requests send account data only to the configured test-site adapter. The application has no telemetry exporter.
+Public discovery uses the free MediaWiki Action API, with Crossref for scholarly questions and GitHub repository search for software questions. These indexes do not cover the full web, including many government and financial sources. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
+
+## Optional semantic and link retrieval
+
+Install `requirements-semantic.txt` for the local CPU ONNX encoder. Place `onnx/model.onnx` (as `model.onnx`) and `tokenizer.json` from the pinned [BGE-small revision](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a) into `.cache/bge-small`. Start the demo with `--model-dir .cache/bge-small`. Runtime loads local files and falls back to BM25 if the assets or runtime are unavailable.
+
+Semantic ranking helps conceptual queries recover sources that use different words. The hybrid uses title overlap to decide how much to rely on keyword ranking. Exact identifier, version, freshness and historical queries retain their lexical ranking. Bounded link discovery is available through Member 2's optional callback. It starts on short result lists and comparison queries, with a four-request, two-hop limit.
+
+To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache/bge-small`. Capture stdout to a JSON file and pass it as `--reference` on a subsequent run to check local quality regressions. Add `--live-user-agent` with a descriptive user agent and project URL or contact to run the separate live probes.
 
 ## Results and remaining integration
 
-The [P0 evaluation report](docs/p0_results.md) gives the local and live discovery metrics. Official smoke and practice verification depend on an integrated server with `/inspect` and `/open`, plus a verified adapter for generated test sites. Follow the [current benchmark guide](https://hack.produck.dev/flame/benchmark) and [published runner](https://hack.produck.dev/flame/run-benchmark.sh) for those checks.
+See the [P0 evaluation](docs/p0_results.md) and [P1 evaluation](docs/p1_results.md) for local ranking and live discovery measurements. Official smoke and practice verification depend on an integrated server with `/inspect` and `/open`, plus a verified adapter for generated test sites. Follow the [current benchmark guide](https://hack.produck.dev/flame/benchmark) and [published runner](https://hack.produck.dev/flame/run-benchmark.sh) for those checks.

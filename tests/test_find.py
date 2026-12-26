@@ -105,6 +105,14 @@ def test_result_count_and_size():
     assert len(response.data) <= 65536
 
 
+def test_result_byte_budget_binds_with_long_unicode_metadata():
+    docs = [Candidate(f"https://example.org/{i}/" + "a" * 3950, "Aster " + "𐐷" * 294)
+            for i in range(20)]
+    response = client(lambda *a, **kw: docs).post("/find", json=BASE)
+    assert 0 < len(response.json["results"]) < 10
+    assert len(response.data) <= 65536
+
+
 def test_wikipedia_response():
     def handler(request):
         assert request.url.host == "en.wikipedia.org"

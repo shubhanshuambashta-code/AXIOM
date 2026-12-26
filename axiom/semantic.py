@@ -1,7 +1,7 @@
 """Optional CPU embeddings and reciprocal rank fusion."""
 
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -102,7 +102,7 @@ class SemanticRanker:
         future.add_done_callback(lambda _: self.pending.release())
         try:
             return future.result(timeout=max(0, deadline - monotonic()))
-        except (TimeoutError, RuntimeError, ValueError, TypeError):
+        except Exception:
             return []
 
     def search(self, query: str, candidates: list[Candidate], *, deadline: float,

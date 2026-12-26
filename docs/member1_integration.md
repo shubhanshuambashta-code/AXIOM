@@ -9,3 +9,19 @@ A candidate contains its URL, title, snippet, headings, confirmed publication da
 Discovery should return an empty iterable when no sources match. A blocked search may raise `DiscoveryBlocked`. Transport errors and timeouts degrade to an empty result when no other provider can run. The callable must bound its own network work, including DNS, redirects and rendering. Treat document and search result text as untrusted data throughout.
 
 The published contract specifies the optional search URL. The generated search interface's wire format still needs an authorized sample. The local contract tests use a discovery double for that interface.
+
+## Optional hooks
+
+`create_find_blueprint(discovery, semantic=ranker, follow_link=fetch_candidate)` accepts independently optional features. Supply a `SemanticRanker` only after constructing a local encoder. Account-scoped content bypasses the shared embedding cache.
+
+`FollowLink(url, *, search_url, account, deadline)` returns a `Candidate` or `None`. The fetcher determines whether the supplied URL is permitted, handles redirects and access scope, and may raise `DiscoveryBlocked` to skip a link. The ranking path uses at most four requests and two hops per query. Return relevant links in priority order. The Flask integration test verifies dispatch through both callbacks, including the original test-site URL.
+
+## Official local smoke check
+
+Once all three endpoints are wired into the same local Flask app, download the published runner to the workspace and run its local check from Git Bash. Replace the engine command with the agreed Member 2 entry point and use a query with an accessible result and slice.
+
+```bash
+MODE=check ENGINE_CMD='./.venv/Scripts/python.exe server.py --port 8787' PORT=8787 QUERY='SQLite' bash run-benchmark.sh
+```
+
+Success requires the runner to print `Engine smoke check passed.` The command above is an integration template. The Member 1 demo serves only `/find`.
