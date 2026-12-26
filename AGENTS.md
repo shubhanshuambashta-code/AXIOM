@@ -18,3 +18,10 @@ Follow these instructions throughout development:
 12. Prioritize a working end-to-end hackathon demonstration.
 
 Wait for my full project prompt before implementing anything.
+
+## Privacy and publishing
+
+- Keep real credentials, tokens, cookies, account data, private URLs, personal contact details, and protected evidence out of source, tests, logs, reports, and Git history. Use synthetic test values and keep authorized samples in ignored local storage.
+- Before any authorized push, review the outgoing commits and staged files for secrets, private data, and accidental artifacts. Verify that both the Git display name and email use the intended public identity. This checkout uses the GitHub username and no-reply address.
+- Send account data only to its authorized source. Keep it out of public discovery, shared caches, and telemetry. Avoid exposing request or response contents when reporting failures.
+- Report suspected exposure without repeating the sensitive value. Adding a file to .gitignore does not remove anything already tracked or published. Obtain separate authorization for history rewrites or repository visibility changes.
