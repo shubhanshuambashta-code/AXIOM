@@ -12,6 +12,12 @@ secrets/
 credentials/
 credentials.json
 secrets.json
+service-account*.json
+.netrc
+_netrc
+.npmrc
+*.kdbx
+*.jks
 *.pem
 *.key
 *.pfx
