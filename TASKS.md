@@ -30,5 +30,10 @@
 - [x] Carry the four reviewed fixes onto a local branch based on the actual merge
 - [x] Bound DNS lookup time, keep framework errors in the published schema, and preserve repeated search filters
 - [x] Rerun the targeted security tests, full suite, dependency audit, and official local runner from the post-merge checkout
+- [x] Reproduce and fix the fresh development setup's missing shared dependencies
+- [x] Add a socket-level regression for the three endpoints, including access and error cases
+- [x] Verify the corrected development setup, full suite, and official runner in a fresh workspace environment
+- [x] Cross-reference implemented requirements with tests and manual checks in the completeness review
+- [ ] Confirm whether the authorized benchmark corpus requires chart graphics or PDF-only evidence, which the current extractor does not support
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval

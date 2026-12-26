@@ -1,2 +1,2 @@
--r requirements-member1.txt
+-r requirements.txt
 pytest>=8,<10

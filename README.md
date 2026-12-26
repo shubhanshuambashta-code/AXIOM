@@ -8,27 +8,33 @@ Use Python 3.12. On Windows, run these from PowerShell.
 
 ```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m pytest -q
+New-Item -ItemType Directory -Force .cache | Out-Null
+.\.venv\Scripts\python.exe -m pytest -q --basetemp .cache/pytest
 .\.venv\Scripts\python.exe -m axiom.evaluate
-.\.venv\Scripts\python.exe -m axiom.demo_find --user-agent "AXIOM/0.1 (your project URL or contact)"
+.\.venv\Scripts\python.exe server.py --port 8787
 ```
 
 If Python is absent from PATH, invoke your Python 3.12 executable by its full path to create the virtual environment. Use a real project URL or contact in the Wikimedia user agent.
 
-In a second terminal, try the public discovery path.
+Pytest uses the dedicated, ignored `.cache/pytest` directory for temporary test files. Pytest recreates that directory on each run.
+
+In a second terminal, use the shared app to discover a source, inspect its outline, and open a slice.
 
 ```powershell
 $body = @{contract="agent-search/1";query="SQLite";role=$null;freshness=$null} | ConvertTo-Json
-Invoke-RestMethod http://127.0.0.1:8787/find -Method Post -ContentType application/json -Body $body
+$found = Invoke-RestMethod http://127.0.0.1:8787/find -Method Post -ContentType application/json -Body $body
+if (-not $found.results) { throw "The discovery provider returned no sources." }
+$source = $found.results[0].url
+$body = @{contract="agent-search/1";url=$source;query="SQLite"} | ConvertTo-Json
+$inspected = Invoke-RestMethod http://127.0.0.1:8787/inspect -Method Post -ContentType application/json -Body $body
+if (-not $inspected.outline) { throw "The source returned no evidence slices." }
+$body = @{contract="agent-search/1";url=$source;slice_id=$inspected.outline[0].slice_id} | ConvertTo-Json
+Invoke-RestMethod http://127.0.0.1:8787/open -Method Post -ContentType application/json -Body $body
 ```
 
-The demo binds to localhost and serves `/find`. For the integrated Member 1 + Member 2 server serving `/find`, `/inspect`, `/open`, and `/health`:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe server.py --port 8787
-```
+The development requirements include the integrated server and test dependencies. For runtime dependencies only, install `requirements.txt`. The shared app also serves `GET /health`. The optional standalone discovery demo is `python -m axiom.demo_find --user-agent "AXIOM/0.1 (your project URL or contact)"`; it serves `/find` alone.
 
 Optional Playwright/Chromium rendering support (falls back cleanly to HTTP if absent):
 
@@ -48,7 +54,7 @@ Public discovery uses the free MediaWiki Action API, plus Crossref for scholarly
 
 ## Optional semantic and link retrieval
 
-Install `requirements-semantic.txt` for the local CPU ONNX encoder. Place `onnx/model.onnx` (as `model.onnx`) and `tokenizer.json` from the pinned [BGE-small revision](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a) into `.cache/bge-small`. Start the demo with `--model-dir .cache/bge-small`. Runtime loads local files and falls back to BM25 if the assets or runtime are unavailable.
+Install `requirements-semantic.txt` for the local CPU ONNX encoder. Place `onnx/model.onnx` (as `model.onnx`) and `tokenizer.json` from the pinned [BGE-small revision](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a) into `.cache/bge-small`. Start the server with `--model-dir .cache/bge-small`. Runtime loads local files and falls back to BM25 if the assets or runtime are unavailable.
 
 Semantic ranking helps conceptual queries recover sources that use different words. The hybrid uses title overlap to decide how much to rely on keyword ranking. Exact identifier, version, freshness and historical queries retain their lexical ranking. Bounded link discovery is available through Member 2's optional callback. It starts on short result lists and comparison queries, with a four-request, two-hop limit.
 
@@ -56,6 +62,6 @@ To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache
 
 ## Results and remaining integration
 
-The local hardening branch starts from the merged PR #1. It passed 80 tests and the official runner in local check mode against the real `/find`, `/inspect`, and `/open` endpoints for a public SQLite query. Separate loopback checks verified synthetic authenticated discovery and anonymous JavaScript rendering. The local follow-up is ready for review. A real authorized generated-site sample and permission for official practice remain outstanding. See the [combined integration review](docs/member2_integration_review.md) and [benchmark guide](https://hack.produck.dev/flame/benchmark).
+The local hardening branch starts from the merged PR #1. The corrected clean setup passed 81 tests and the official runner in local check mode against the three real endpoints for a public SQLite query. The [verification matrix](docs/completeness_review.md) lists which features were verified and where coverage ends. A real authorized generated-site sample and official scored practice remain outstanding.
 
 The [authorized site check](docs/member1_integration.md#authorized-site-check) exercises the same protected slice with and without the request's account. See the [integration audit](docs/integration_audit.md) for the expanded live discovery results.
