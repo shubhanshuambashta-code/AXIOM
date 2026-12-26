@@ -1,6 +1,6 @@
 # Member 2 integration review
 
-The reviewed published branch was `feature/member2-web` at `45288b5ee5978cfbcd1b170d11749973b7405433`, based on `86582833b4de908cec7465e8338fc068048f0610`. GitHub advertised the branch, but the PR list was empty both through the connected account and the public API. The official PR number and target branch are unverified.
+GitHub confirmed the [published comparison](https://github.com/shubhanshuambashta-code/AXIOM/compare/feature/member1-retrieval...feature/member2-web) with base `feature/member1-retrieval` at `86582833b4de908cec7465e8338fc068048f0610` and compare branch `feature/member2-web` at `45288b5ee5978cfbcd1b170d11749973b7405433`. No PR exists.
 
 The two branch commits are `94d51b0`, which adds fetching, extraction, scoped caching and the integrated server, and `45288b5`, which adds browser fallback and updates the public discovery User-Agent. The branch changes 33 files.
 
@@ -24,7 +24,7 @@ A separate controlled upstream accepted a search form query over loopback and re
 
 The optional Playwright path also rendered a synthetic JavaScript page on loopback. The real `/inspect` returned an outline and the real `/open` returned the rendered evidence. This run observed the undocumented warning codes `js_rendered` and `js_escalation_reason`. The combined unit and integration suite passed 68 tests after the Member 1 fix.
 
-## Findings and disposition
+## Findings in the published comparison
 
 1. **Address validation is not enforced at connection time.** `axiom/browser/security.py` checks DNS before the HTTP client or browser resolves the name for its own connection. The browser checks its final destination after navigation as well. Require connection-time destination enforcement or an egress policy that blocks private and reserved networks for both transports, and test redirects and subresources with a controlled fixture. Keep browser fetching disabled for untrusted URLs until the boundary is verified.
 2. **Credential scope differs by endpoint.** Member 1 rejects a login URL outside the search origin. The shared fetcher derives scope from the login URL when supplied, and `/inspect` and `/open` do not impose the matching-origin or no-store response checks that `/find` does. The cache persists raw and parsed authenticated bodies to disk by default. Require consistent origin policy and credential isolation, use `Cache-Control: no-store` for evidence responses, and define how protected snapshots are stored or excluded.
@@ -35,4 +35,13 @@ The optional Playwright path also rendered a synthetic JavaScript page on loopba
 
 The local Member 1 fix filters credentialed search results by the normalized search origin, including adapter-provided candidates. The regression test preserves a same-origin result and excludes a foreign-origin result. The Member 2 source files remain unchanged in the integration worktree.
 
-**Recommendation: revise before merging.** The shared smoke test proves the basic handoff. The fetch boundary, credential policy, and strict response schema still need fixes and verification. [Benchmark contract](https://hack.produck.dev/flame/benchmark#contract) · [OWASP fetch safety guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
+## Local follow-up and PR readiness
+
+- The fetch transport connects to a checked numeric address and preserves the original HTTP Host and TLS name. Every HTTP redirect goes through the same transport. Chromium has a disabled native network path and receives read-only resources through the checked transport. Browser resource redirects, service workers, WebSockets, and authenticated rendering are disabled.
+- Credentialed fetches require same-origin HTTPS except for explicit loopback fixtures. Passwords and cookies stay in HTTP requests scoped to that origin, and pooled client cookies are excluded. A process-local key separates snapshot scopes. The shared cache is memory-only, retains at most 48 snapshots, and the Flask app sends `Cache-Control: no-store`.
+- Public warnings use the documented `code` and `detail` fields and do not echo upstream diagnostic text. Both evidence endpoints use a supported timeout error code. Inspect requires a string query. Open enforces its byte budget using the serialized JSON size.
+- The shared manifest requires `lxml>=6.1,<7`. The tests ran with 6.2.1. The installed baseline, development, and Playwright dependencies passed `pip check`, and the installed-environment advisory scan reported no known vulnerabilities.
+
+**Final checks.** All 77 tests passed in 1.59 seconds. Python compilation passed. With the real integrated app, the official runner in `MODE=check` reported `Engine smoke check passed.` Find, inspect, and open each returned HTTP 200 for SQLite. With a synthetic loopback upstream and real application routes, the protected result ranked first, and opening it without the account was blocked. Find, inspect, authorized open, and unauthenticated open took 214.4, 49.2, 4.7, and 44.0 ms respectively. Anonymous JavaScript inspect and open both returned HTTP 200, with the expected evidence and documented warning shape. The browser test took 2.59 seconds end to end.
+
+**Recommendation: ready for PR review.** Broader generated-site validation still needs one authorized sample. Credentialed JavaScript workflows and redirected browser assets are outside the supported scope. No official practice or final run was submitted. Use an independent network egress policy before exposing the app beyond the local benchmark environment. [Benchmark contract](https://hack.produck.dev/flame/benchmark#contract) · [OWASP fetch safety guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
