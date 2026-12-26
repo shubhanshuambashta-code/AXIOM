@@ -40,7 +40,7 @@ class AxiomConfig:
 
     host: str = "127.0.0.1"
     port: int = 8787
-    user_agent: str = "AXIOM/0.2 (Hack-the-Flame-2.0 agent search engine)"
+    user_agent: str = "AXIOM/0.2 (https://github.com/shubhanshuambashta-code/AXIOM)"
     request_deadline_seconds: float = 15.0
     http_timeout_seconds: float = 8.0
     playwright_timeout_seconds: float = 10.0
@@ -78,9 +78,9 @@ class AxiomConfig:
             port=_env_int("AXIOM_PORT", 8787, minimum=1),
             user_agent=os.getenv(
                 "AXIOM_USER_AGENT",
-                "AXIOM/0.2 (Hack-the-Flame-2.0 agent search engine)",
+                "AXIOM/0.2 (https://github.com/shubhanshuambashta-code/AXIOM)",
             ).strip()
-            or "AXIOM/0.2 (Hack-the-Flame-2.0 agent search engine)",
+            or "AXIOM/0.2 (https://github.com/shubhanshuambashta-code/AXIOM)",
             request_deadline_seconds=_env_float("AXIOM_DEADLINE_SECONDS", 15.0),
             http_timeout_seconds=_env_float("AXIOM_HTTP_TIMEOUT", 8.0),
             playwright_timeout_seconds=_env_float("AXIOM_PLAYWRIGHT_TIMEOUT", 10.0),

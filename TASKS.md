@@ -19,6 +19,6 @@
 - [x] Implement Member 2 server gateway, schemas, SQLite snapshot cache, adaptive fetcher, parser, section tree, Evidence Scalpel, injection guard, and token budget (`feature/member2-web`)
 - [x] Implement `SafeSiteDiscovery` and `SafeFollowLink` adapters and verify `axiom.verify_site` end-to-end against integrated Flask app
 - [ ] Obtain one authorized generated-site sample and verify it with Member 2's safe adapter
-- [ ] Install optional Playwright/Chromium browser binaries (`requirements-playwright.txt`) if running JS-heavy sites
-- [ ] Run the official smoke check (`MODE=check`) against the live integrated `server.py`
+- [x] Install Playwright package and add automatic system Chrome/Edge fallback (`playwright_fetcher.py`); verified live JS rendering
+- [x] Run the official smoke check (`MODE=check`) against the live integrated `server.py` (`Engine smoke check passed.`)
 - [ ] Merge `feature/member2-web` with `feature/member1-retrieval` and run permitted official practice after explicit submission approval

@@ -88,10 +88,19 @@ class PlaywrightFetcher:
         browser = None
         try:
             pw = sync_playwright().start()
-            browser = pw.chromium.launch(
-                headless=True,
-                args=["--disable-dev-shm-usage", "--no-sandbox"],
-            )
+            launch_args = ["--disable-dev-shm-usage", "--no-sandbox"]
+            last_exc = None
+            for channel in (None, "chrome", "msedge"):
+                try:
+                    kwargs = {"headless": True, "args": launch_args}
+                    if channel is not None:
+                        kwargs["channel"] = channel
+                    browser = pw.chromium.launch(**kwargs)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+            if browser is None:
+                raise last_exc or RuntimeError("No Chromium browser available.")
             while True:
                 job = self._jobs.get()
                 if job is None:
