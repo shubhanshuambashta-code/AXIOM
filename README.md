@@ -76,7 +76,7 @@ With the OCR dependencies installed, set `AXIOM_ENABLE_CHART_OCR=1` to capture v
 
 BM25 ranks candidate descriptions, titles and headings. Bounded adjustments favor matching titles, identifiers and software versions. Publication dates can inform recency and historical ranking when supplied. The outward `trust` value is an uncalibrated neutral 0.5, and `role` is accepted but unused in P0.
 
-Public discovery uses the free MediaWiki Action API, plus Crossref for scholarly queries, GitHub for software repositories, PyPI for explicitly named Python releases, and the Federal Register for US rulemaking. Coverage for sources outside these indexes remains limited, including original corporate filings and many datasets. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
+For OPPO model queries, AXIOM checks the manufacturer's public sitemaps for official specifications and launch announcements. It leaves the query's date to be verified against source evidence. Public discovery also uses the free MediaWiki Action API, plus Crossref for scholarly queries, GitHub for software repositories, PyPI for explicitly named Python releases, and the Federal Register for US rulemaking. Coverage for sources outside these indexes remains limited, including original corporate filings and many datasets. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
 
 ## Optional semantic and link retrieval
 

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import re
 from time import monotonic
+from typing import Protocol
 from urllib.parse import quote
 
 import httpx
@@ -13,7 +14,7 @@ import httpx
 from axiom.discovery import Candidate, Discovery, normalize_url
 
 
-def public_json(client, url, params, user_agent, deadline, *,
+def public_bytes(client, url, params, user_agent, deadline, *,
                 max_bytes=256 * 1024, empty_on_not_found=False):
     timeout = min(6.0, deadline - monotonic())
     if timeout <= 0:
@@ -24,15 +25,22 @@ def public_json(client, url, params, user_agent, deadline, *,
             headers={"User-Agent": user_agent}, follow_redirects=False, timeout=timeout,
         ) as response:
             if empty_on_not_found and response.status_code == 404:
-                return {}
+                return b"{}"
             response.raise_for_status()
             body = bytearray()
             for chunk in response.iter_bytes(chunk_size=16384):
                 if monotonic() >= deadline or len(body) + len(chunk) > max_bytes:
                     raise TimeoutError("Public search response exceeded its budget")
                 body.extend(chunk)
-        return json.loads(body)
-    except (httpx.HTTPError, ValueError) as error:
+        return bytes(body)
+    except httpx.HTTPError as error:
+        raise TimeoutError("Public search unavailable") from error
+
+
+def public_json(client, url, params, user_agent, deadline, **options):
+    try:
+        return json.loads(public_bytes(client, url, params, user_agent, deadline, **options))
+    except ValueError as error:
         raise TimeoutError("Public search unavailable") from error
 
 
@@ -117,21 +125,29 @@ class RepositoryDiscovery:
         return candidates
 
 
+class ManufacturerIndex(Discovery, Protocol):
+    def matches(self, query: str) -> bool: ...
+
+
 class PublicDiscovery:
     """Search Wikipedia and, when relevant, one public specialist index."""
 
     def __init__(self, general: Discovery, scholarly: Discovery, software: Discovery, *,
-                 regulatory: Discovery | None = None, packages: Discovery | None = None):
+                 regulatory: Discovery | None = None, packages: Discovery | None = None,
+                 manufacturer: ManufacturerIndex | None = None):
         self.general = general
         self.scholarly = scholarly
         self.software = software
         self.regulatory = regulatory
         self.packages = packages
+        self.manufacturer = manufacturer
 
     def __call__(self, query, *, search_url, account, deadline):
         from axiom.primary_sources import PACKAGE, REGULATORY_QUERY
 
         providers = [self.general]
+        if self.manufacturer and self.manufacturer.matches(query):
+            providers.insert(0, self.manufacturer)
         if self.regulatory and REGULATORY_QUERY.search(query):
             providers.append(self.regulatory)
         elif self.packages and PACKAGE.search(query):
@@ -142,9 +158,9 @@ class PublicDiscovery:
         elif re.search(r"\b(github|repository|package|library|versions?|releases?|docs|documentation)\b",
                        query, re.I):
             providers.append(self.software)
-        # At most two concurrent requests per query. Each provider enforces its
+        # At most three providers per query. Each provider enforces its
         # own socket and response budgets even if its result arrives too late.
-        pool = ThreadPoolExecutor(max_workers=2)
+        pool = ThreadPoolExecutor(max_workers=len(providers))
         futures = [pool.submit(provider, query, search_url=search_url, account=account,
                                deadline=deadline) for provider in providers]
         try:
