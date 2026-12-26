@@ -26,5 +26,9 @@
 - [x] Confirm the published comparison from `feature/member1-retrieval` to `feature/member2-web`
 - [x] Close the local review blockers for outbound connections, credentials and snapshots, response schema, and lxml
 - [x] Rerun the full suite and the official smoke check on the hardened integrated app
-- [ ] Review the local integration before opening a PR
+- [x] Verify PR #1 is merged and preserve both local source worktrees
+- [x] Carry the four reviewed fixes onto a local branch based on the actual merge
+- [x] Bound DNS lookup time, keep framework errors in the published schema, and preserve repeated search filters
+- [x] Rerun the targeted security tests, full suite, dependency audit, and official local runner from the post-merge checkout
+- [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
