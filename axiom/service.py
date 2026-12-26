@@ -150,7 +150,10 @@ class WebPipeline:
             pdf_available = not result.login_required and result.status_code < 400
             if pdf_available and any(w["code"] == "truncated" for w in warnings_list):
                 raise FetchBlockedError("PDF exceeds the byte budget.", code="unsupported", status=400)
-            parsed, pdf_warnings = parse_pdf(result.final_url, source if pdf_available else None, end)
+            parsed, pdf_warnings = parse_pdf(
+                result.final_url, source if pdf_available else None, end,
+                enable_ocr=self.config.enable_pdf_ocr,
+            )
             warnings_list.extend(pdf_warnings)
         else:
             parsed = parse_document(result.final_url, source, content_type=result.content_type)

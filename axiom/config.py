@@ -62,6 +62,7 @@ class AxiomConfig:
 
     # Feature flags for ablation testing and fast rollback
     enable_playwright: bool = True
+    enable_pdf_ocr: bool = False
     enable_cache: bool = True
     enable_injection_guard: bool = True
     enable_token_budget: bool = True
@@ -92,6 +93,7 @@ class AxiomConfig:
             benchmark_run_id=os.getenv("AXIOM_RUN_ID", "default").strip() or "default",
             default_open_token_budget=_env_int("AXIOM_OPEN_TOKEN_BUDGET", 2000, minimum=128),
             enable_playwright=_env_bool("AXIOM_ENABLE_PLAYWRIGHT", True),
+            enable_pdf_ocr=_env_bool("AXIOM_ENABLE_PDF_OCR", False),
             enable_cache=_env_bool("AXIOM_ENABLE_CACHE", True),
             enable_injection_guard=_env_bool("AXIOM_ENABLE_INJECTION_GUARD", True),
             enable_token_budget=_env_bool("AXIOM_ENABLE_TOKEN_BUDGET", True),

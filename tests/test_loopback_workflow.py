@@ -260,3 +260,48 @@ def test_rendered_search_and_evidence_over_http():
                 assert opened["provenance"]["render_mode"] == "playwright"
     finally:
         engine.extensions["axiom_cleanup"]()
+
+
+def test_scanned_pdf_ocr_over_http():
+    from hashlib import sha256
+    from io import BytesIO
+
+    import pytest
+
+    pytest.importorskip("pypdfium2")
+    pytest.importorskip("rapidocr_onnxruntime")
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (1100, 350), "white")
+    font = ImageFont.load_default(size=65)
+    draw = ImageDraw.Draw(image)
+    for row, word in enumerate(("ORCHARD", "INVENTORY", "47")):
+        draw.text((70, 20 + row * 100), word, font=font, fill="black")
+    target = BytesIO()
+    image.save(target, format="PDF", resolution=144)
+    original = target.getvalue()
+
+    origin = Flask("scan_fixture")
+
+    @origin.get("/scan.pdf")
+    def scan():
+        return original, 200, {"Content-Type": "application/pdf"}
+
+    engine = create_app(AxiomConfig(allow_loopback=True, enable_pdf_ocr=True, enable_provenance=True))
+    try:
+        with serve(origin) as site, serve(engine) as base:
+            with httpx.Client(base_url=base, trust_env=False, timeout=20) as client:
+                request_body = {"contract": "agent-search/1", "url": site + "/scan.pdf"}
+                response = client.post("/inspect", json={**request_body, "query": "orchard inventory"})
+                assert response.status_code == 200, response.text
+                [page] = response.json()["outline"]
+                assert page["title"] == "Page 1"
+                response = client.post("/open", json={**request_body, "slice_id": page["slice_id"]})
+                assert response.status_code == 200, response.text
+                evidence = response.json()
+                assert evidence["content"].split() == ["ORCHARD", "INVENTORY", "47"]
+                assert any("optical character recognition" in warning["detail"] for warning in evidence["warnings"])
+                assert evidence["provenance"]["content_hash"] == sha256(original).hexdigest()
+                assert evidence["provenance"]["section_path"] == ["Page 1"]
+    finally:
+        engine.extensions["axiom_cleanup"]()
