@@ -17,8 +17,12 @@
 - [x] Add reproducible local evaluation and JSON regression comparison
 - [x] Verify the downloaded official runner against the local test fixture
 - [x] Implement Member 2 server gateway, schemas, SQLite snapshot cache, adaptive fetcher, parser, section tree, Evidence Scalpel, injection guard, and token budget (`feature/member2-web`)
-- [x] Implement `SafeSiteDiscovery` and `SafeFollowLink` adapters and verify `axiom.verify_site` end-to-end against integrated Flask app
-- [ ] Obtain one authorized generated-site sample and verify it with Member 2's safe adapter
+- [x] Implement `SafeSiteDiscovery` and `SafeFollowLink` adapters
+- [x] Verify access-scoped discovery and slice access over real loopback HTTP with a synthetic upstream
 - [x] Install Playwright package and add automatic system Chrome/Edge fallback (`playwright_fetcher.py`); verified live JS rendering
 - [x] Run the official smoke check (`MODE=check`) against the live integrated `server.py` (`Engine smoke check passed.`)
-- [ ] Merge `feature/member2-web` with `feature/member1-retrieval` and run permitted official practice after explicit submission approval
+- [x] Integrate both branches in a separate local worktree and verify their combined test suite
+- [x] Restrict credentialed `/find` results to the supplied search origin
+- [ ] Resolve strict response-contract and outbound network safety review findings
+- [ ] Confirm the GitHub PR link before recording its source and target branches
+- [ ] Run permitted official practice after explicit submission approval
