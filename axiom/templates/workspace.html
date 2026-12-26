@@ -34,12 +34,17 @@
         </details>
         <details id="site-settings">
           <summary>Authorized site settings</summary>
+          {% if public_demo %}
+          <p class="settings-note">This hosted workspace reads public pages. Run AXIOM locally to use a login or cookie.</p>
+          {% endif %}
           <div class="fields">
             <label>Search URL<input id="site-url" type="url" autocomplete="off" placeholder="https://example.org/search"></label>
+            {% if not public_demo %}
             <label>Cookie <small>optional</small><input id="cookie" type="password" autocomplete="off"></label>
             <label>Login URL <small>optional</small><input id="login-url" type="url" autocomplete="off"></label>
             <label>Username <small>optional</small><input id="username" autocomplete="off"></label>
             <label>Password <small>optional</small><input id="password" type="password" autocomplete="off"></label>
+            {% endif %}
             <button type="button" id="clear-settings" class="quiet">Clear site settings</button>
           </div>
           <p class="settings-note">Site settings are held in this page. Clear them when you finish.</p>

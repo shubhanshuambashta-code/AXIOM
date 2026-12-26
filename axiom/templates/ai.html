@@ -14,9 +14,15 @@
   </header>
   <main class="connection">
     <h1>Connect an AI client</h1>
-    <p>Give a local AI assistant access to the same sources and evidence as the AXIOM workspace through Model Context Protocol (MCP).</p>
+    <p>Give your AI assistant access to the same sources and evidence as the AXIOM workspace through Model Context Protocol (MCP).</p>
     <section aria-labelledby="setup-title">
       <h2 id="setup-title">Setup</h2>
+      {% if mcp_endpoint %}
+      <p>Add a remote MCP server in your AI client using this URL. Select Streamable HTTP if the client asks for a transport.</p>
+      <pre>{{ mcp_endpoint }}</pre>
+      <p>In Codex, run this from a terminal.</p>
+      <pre>codex mcp add axiom-web --url {{ mcp_endpoint }}</pre>
+      {% else %}
       <ol>
         <li>Install the MCP adapter in the AXIOM environment.
           <pre>python -m pip install -r requirements-mcp.txt</pre>
@@ -35,6 +41,7 @@
 }</pre>
         </li>
       </ol>
+      {% endif %}
     </section>
     <section aria-labelledby="tools-title">
       <h2 id="tools-title">Tools the AI can use</h2>
@@ -45,7 +52,11 @@
         <dt><code>axiom_open</code></dt><dd>Return a selected passage and its available provenance.</dd>
       </dl>
       <p>Try asking your AI client, “Use AXIOM to explain SQLite’s architecture and cite the source sections.”</p>
-      <p>The adapter connects to AXIOM over loopback. Tool arguments accept source URLs and queries. Use the browser workspace for sign-in to protected sites.</p>
+      {% if mcp_endpoint %}
+      <p>The hosted tools read public pages and PDFs with a text layer. For credentialed sites, browser rendering, or OCR, run AXIOM locally.</p>
+      {% else %}
+      <p>The adapter connects to AXIOM over loopback. Use the local browser workspace for sign-in to protected sites.</p>
+      {% endif %}
     </section>
   </main>
 </body>

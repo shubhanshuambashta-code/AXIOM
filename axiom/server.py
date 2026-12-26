@@ -5,7 +5,7 @@ import atexit
 from dataclasses import replace
 from pathlib import Path
 
-from flask import Flask, render_template
+from flask import Flask, render_template, request
 import httpx
 from werkzeug.exceptions import HTTPException
 
@@ -27,6 +27,7 @@ def create_app(
     pipeline: WebPipeline | None = None,
     public_client: httpx.Client | None = None,
     discovery_override=None,
+    public_demo: bool = False,
 ) -> Flask:
     cfg = config or AxiomConfig.from_env()
     own_pipeline = pipeline is None
@@ -60,6 +61,14 @@ def create_app(
             semantic = None
 
     app = Flask(__name__)
+
+    @app.before_request
+    def protect_hosted_access():
+        if public_demo and request.method == "POST" and request.path in {"/find", "/inspect", "/open"}:
+            body = request.get_json(silent=True)
+            if isinstance(body, dict) and "account" in body:
+                return error_response("blocked", "Use a local AXIOM instance for credentialed sources.", 403)
+        return None
 
     @app.after_request
     def prevent_evidence_caching(response):
@@ -95,11 +104,13 @@ def create_app(
 
     @app.get("/")
     def workspace():
-        return render_template("workspace.html")
+        return render_template("workspace.html", public_demo=public_demo)
 
     @app.get("/connect-ai")
     def connect_ai():
-        return render_template("ai.html")
+        return render_template(
+            "ai.html", mcp_endpoint=f"https://{request.host}/mcp" if public_demo else None
+        )
 
     @app.get("/health")
     def health():
