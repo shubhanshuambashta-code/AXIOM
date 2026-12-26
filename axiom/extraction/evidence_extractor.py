@@ -1,0 +1,160 @@
+"""Evidence Scalpel: extracts the smallest sufficient evidence unit with qualifiers."""
+
+import re
+from typing import Any
+
+from axiom.extraction.section_tree import DocumentSlice
+from axiom.intelligence.token_budget import apply_token_budget, estimate_tokens
+from axiom.ranking import tokenize
+
+_QUALIFIER_RE = re.compile(
+    r"\b(?:only|except|unless|however|deprecated|removed|added|changed|note|warning|"
+    r"as of|starting|until|before|after|minimum|maximum|default|requires|limit)\b",
+    re.I,
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`\"'])|\n+")
+_CODE_ASK_RE = re.compile(r"\b(?:code|example|snippet|syntax|api|signature|command|usage|install|import)\b", re.I)
+
+
+def _format_table_rows(headers: list[str], rows: list[list[str]]) -> str:
+    if not headers and not rows:
+        return ""
+    col_count = max([len(headers), *(len(r) for r in rows)]) if (headers or rows) else 0
+    lines: list[str] = []
+    if headers:
+        padded = headers + [""] * (col_count - len(headers))
+        lines.append("| " + " | ".join(padded) + " |")
+        lines.append("| " + " | ".join("---" for _ in padded) + " |")
+    for row in rows:
+        padded = row + [""] * (col_count - len(row))
+        lines.append("| " + " | ".join(padded) + " |")
+    return "\n".join(lines)
+
+
+def _extract_matching_tables(
+    tables: tuple[dict[str, Any], ...],
+    q_terms: set[str],
+    *,
+    max_rows_per_table: int = 8,
+) -> list[str]:
+    extracted: list[str] = []
+    for tbl in tables:
+        headers = list(tbl.get("headers") or [])
+        rows = [list(r) for r in (tbl.get("rows") or [])]
+        if not rows:
+            continue
+        header_tokens = set(tokenize(" ".join(headers)))
+        scored_rows: list[tuple[float, int, list[str]]] = []
+        for idx, row in enumerate(rows):
+            r_text = " ".join(row)
+            r_tokens = set(tokenize(r_text))
+            overlap = len(q_terms & r_tokens)
+            if overlap <= 0:
+                continue
+            bonus = 0.5 if any(ch.isdigit() for ch in r_text) else 0.0
+            scored_rows.append((overlap * 2.0 + bonus, idx, row))
+        if scored_rows:
+            chosen = sorted(scored_rows, key=lambda x: (-x[0], x[1]))[:max_rows_per_table]
+            chosen_rows = [row for _, _, row in sorted(chosen, key=lambda x: x[1])]
+            extracted.append(_format_table_rows(headers, chosen_rows))
+        elif q_terms & header_tokens and len(rows) <= max_rows_per_table:
+            extracted.append(_format_table_rows(headers, rows))
+    return extracted
+
+
+def extract_evidence(
+    doc_slice: DocumentSlice,
+    *,
+    query: str | None = None,
+    max_tokens: int = 2000,
+    use_scalpel: bool = True,
+    use_token_budget: bool = True,
+) -> tuple[str, str, bool]:
+    """Extract precise evidence from a slice.
+
+    Returns `(content, extraction_type, was_truncated)`.
+    """
+    full_text = doc_slice.text.strip()
+    if not full_text:
+        return "", "full_section", False
+
+    # If Scalpel is disabled, or no query given, or section already fits comfortably:
+    if not use_scalpel or not query or not query.strip():
+        if use_token_budget:
+            content, truncated = apply_token_budget(full_text, max_tokens, query=query)
+            return content, "full_section" if not truncated else "excerpt", truncated
+        return full_text, "full_section", False
+
+    if estimate_tokens(full_text) <= min(max_tokens, 320):
+        # Already concise — keep entire section so no qualifiers/context are ever lost.
+        return full_text, "full_section", False
+
+    q_terms = set(tokenize(query))
+    if not q_terms:
+        if use_token_budget:
+            content, truncated = apply_token_budget(full_text, max_tokens, query=query)
+            return content, "excerpt" if truncated else "full_section", truncated
+        return full_text, "full_section", False
+
+    snippets: list[str] = []
+    extraction_type = "full_section"
+
+    # 1. Table row scalpel (always preserves column headers!)
+    if doc_slice.has_table and doc_slice.tables:
+        table_hits = _extract_matching_tables(doc_slice.tables, q_terms)
+        if table_hits:
+            snippets.extend(table_hits)
+            extraction_type = "table_rows"
+
+    # 2. Code block scalpel when query asks for code/API or overlaps code symbols
+    if doc_slice.has_code and doc_slice.code_blocks:
+        wants_code = bool(_CODE_ASK_RE.search(query))
+        for code in doc_slice.code_blocks:
+            overlap = len(q_terms & set(tokenize(code)))
+            if wants_code or overlap >= 2:
+                snippets.append(code)
+                if extraction_type == "full_section":
+                    extraction_type = "code_block"
+
+    # 3. Targeted sentence selection preserving adjacent qualifiers
+    prose_without_code = re.sub(r"```[\s\S]*?```", "", full_text)
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(prose_without_code) if s.strip() and not s.strip().startswith("|")]
+    if sentences:
+        scored: list[tuple[float, int]] = []
+        for idx, sent in enumerate(sentences):
+            s_terms = set(tokenize(sent))
+            overlap = len(q_terms & s_terms)
+            if overlap <= 0:
+                continue
+            score = overlap * 2.0
+            if any(ch.isdigit() for ch in sent):
+                score += 0.6
+            if _QUALIFIER_RE.search(sent):
+                score += 0.4
+            scored.append((score, idx))
+        if scored:
+            keep_indices: set[int] = set()
+            for _, idx in sorted(scored, key=lambda x: (-x[0], x[1]))[:6]:
+                keep_indices.add(idx)
+                # Keep adjacent qualifier sentence so caveats/negations are never lost
+                if idx + 1 < len(sentences) and _QUALIFIER_RE.search(sentences[idx + 1]):
+                    keep_indices.add(idx + 1)
+                if idx - 1 >= 0 and _QUALIFIER_RE.search(sentences[idx - 1]):
+                    keep_indices.add(idx - 1)
+            selected_prose = " ".join(sentences[i] for i in sorted(keep_indices))
+            if selected_prose:
+                snippets.insert(0, selected_prose)
+                if extraction_type == "full_section":
+                    extraction_type = "targeted_sentences"
+
+    if not snippets:
+        if use_token_budget:
+            content, truncated = apply_token_budget(full_text, max_tokens, query=query)
+            return content, "excerpt" if truncated else "full_section", truncated
+        return full_text, "full_section", False
+
+    combined = "\n\n".join(snippets).strip()
+    if use_token_budget:
+        combined, truncated = apply_token_budget(combined, max_tokens, query=query)
+        return combined, extraction_type, truncated
+    return combined, extraction_type, False

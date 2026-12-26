@@ -23,7 +23,21 @@ $body = @{contract="agent-search/1";query="SQLite";role=$null;freshness=$null} |
 Invoke-RestMethod http://127.0.0.1:8787/find -Method Post -ContentType application/json -Body $body
 ```
 
-The demo binds to localhost and serves `/find`. For integrated use, register its Flask blueprint and supply the shared discovery and fetching adapters. See [Member 2 integration](docs/member1_integration.md).
+The demo binds to localhost and serves `/find`. For the integrated Member 1 + Member 2 server serving `/find`, `/inspect`, `/open`, and `/health`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe server.py --port 8787
+```
+
+Optional Playwright/Chromium rendering support (falls back cleanly to HTTP if absent):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-playwright.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
+
+Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`, `AXIOM_CACHE_PATH`). See [Member 2 integration](docs/member1_integration.md).
 
 ## Ranking and access
 
