@@ -4,7 +4,7 @@ from time import monotonic
 
 from flask import Blueprint, current_app, request
 
-from axiom.api.schemas import SchemaError, error_response, parse_inspect_request
+from axiom.api.schemas import SchemaError, error_response, parse_inspect_request, public_warnings
 from axiom.browser.http_fetcher import FetchBlockedError, FetchNotFoundError
 from axiom.config import AxiomConfig
 from axiom.extraction.section_tree import build_outline
@@ -29,17 +29,17 @@ def create_inspect_blueprint(pipeline: WebPipeline, config: AxiomConfig) -> Blue
                 deadline=deadline,
             )
         except FetchBlockedError as exc:
-            return error_response(exc.code, str(exc), exc.status)
+            return error_response(exc.code, "Could not fetch the requested source.", exc.status)
         except FetchNotFoundError:
             return error_response("not_found", "Requested source was not found.", 404)
         except (TimeoutError, OSError):
             current_app.logger.info("Inspect fetch timed out or failed")
-            return error_response("timeout", "Could not retrieve the requested source in time.", 504)
+            return error_response("internal", "Could not retrieve the requested source in time.", 504)
         except Exception:
             current_app.logger.error("Inspect pipeline failed")
             return error_response("internal", "Internal error inspecting source.", 500)
 
-        warnings = list(snapshot.warnings)
+        warnings = public_warnings(snapshot.warnings)
         outline = build_outline(
             list(snapshot.slices),
             query=req.query,

@@ -6,18 +6,20 @@ from dataclasses import dataclass
 import queue
 import threading
 from time import monotonic
-from urllib.parse import urlsplit
+import httpx
 
 from axiom.browser.http_fetcher import FetchBlockedError, FetchResult
 from axiom.browser.security import (
     URLSecurityError,
-    auth_origin_for,
-    parse_cookie_header,
-    same_origin,
     validate_fetch_url,
 )
+from axiom.browser.transport import new_fetch_client, stream_checked
 
 _BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font", "websocket"})
+_RELAY_HEADERS = frozenset({
+    "content-type", "content-security-policy", "cross-origin-resource-policy",
+    "access-control-allow-origin", "access-control-expose-headers", "x-content-type-options",
+})
 
 
 class PlaywrightUnavailableError(RuntimeError):
@@ -49,13 +51,11 @@ class PlaywrightFetcher:
         timeout_seconds: float = 10.0,
         max_bytes: int = 5 * 1024 * 1024,
         allow_loopback: bool = False,
-        skip_dns: bool = False,
     ):
         self.user_agent = user_agent
         self.timeout_seconds = timeout_seconds
         self.max_bytes = max_bytes
         self.allow_loopback = allow_loopback
-        self.skip_dns = skip_dns
         self._jobs: queue.Queue[_RenderJob | None] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -88,11 +88,20 @@ class PlaywrightFetcher:
         browser = None
         try:
             pw = sync_playwright().start()
-            launch_args = ["--disable-dev-shm-usage", "--no-sandbox"]
+            launch_args = [
+                "--disable-dev-shm-usage", "--disable-quic", "--disable-background-networking",
+                "--dns-prefetch-disable", "--host-resolver-rules=MAP * ~NOTFOUND",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+            ]
             last_exc = None
             for channel in (None, "chrome", "msedge"):
                 try:
-                    kwargs = {"headless": True, "args": launch_args}
+                    # Native browser connections have no usable proxy or DNS.
+                    # Only the checked Python transport below can fetch pages.
+                    kwargs = {
+                        "headless": True, "args": launch_args, "chromium_sandbox": True,
+                        "proxy": {"server": "http://axiom-blocked.invalid:9", "bypass": "<-loopback>"},
+                    }
                     if channel is not None:
                         kwargs["channel"] = channel
                     browser = pw.chromium.launch(**kwargs)
@@ -141,59 +150,64 @@ class PlaywrightFetcher:
                     pass
 
     def _execute_render(self, browser, job: _RenderJob) -> FetchResult:
+        if job.account is not None:
+            raise FetchBlockedError("Credentialed requests use the HTTP fetcher only.")
         target_url = validate_fetch_url(
-            job.url, allow_loopback=self.allow_loopback, skip_dns=self.skip_dns
+            job.url, allow_loopback=self.allow_loopback, skip_dns=True
         )
-        auth_origin = auth_origin_for(job.account, job.auth_scope_url or target_url) if job.account else None
         timeout_ms = int(max(500, min(self.timeout_seconds, job.deadline - monotonic()) * 1000))
         context = browser.new_context(
             user_agent=self.user_agent,
             java_script_enabled=True,
             ignore_https_errors=False,
+            service_workers="block",
         )
         warnings: list[dict[str, str]] = [
             {"code": "js_rendered", "message": "Rendered page with headless browser."}
         ]
+        client = new_fetch_client()
         try:
-            if job.account and auth_origin and same_origin(target_url, auth_origin):
-                cookies_dict = parse_cookie_header(job.account.get("cookie", ""))
-                if cookies_dict:
-                    parsed = urlsplit(auth_origin)
-                    context.add_cookies([
-                        {
-                            "name": name,
-                            "value": value,
-                            "url": f"{parsed.scheme}://{parsed.netloc}/",
-                        }
-                        for name, value in cookies_dict.items()
-                    ])
-
-            page = context.new_page()
+            remaining_bytes = self.max_bytes
+            requests_left = 40
 
             def _route_handler(route):
+                nonlocal remaining_bytes, requests_left
                 req = route.request
-                if req.resource_type in _BLOCKED_RESOURCE_TYPES:
+                if (req.resource_type in _BLOCKED_RESOURCE_TYPES or req.method not in {"GET", "HEAD"}
+                        or requests_left <= 0 or remaining_bytes <= 0):
                     route.abort()
                     return
+                requests_left -= 1
+                headers = {"User-Agent": self.user_agent}
+                for key in ("accept", "origin"):
+                    if key in req.headers:
+                        headers[key] = req.headers[key]
                 try:
-                    validate_fetch_url(
-                        req.url,
-                        allow_loopback=self.allow_loopback,
-                        skip_dns=self.skip_dns,
-                    )
-                except URLSecurityError:
+                    with stream_checked(
+                        client, req.method, req.url, deadline=job.deadline, headers=headers,
+                        timeout_seconds=self.timeout_seconds, allow_loopback=self.allow_loopback,
+                    ) as upstream:
+                        # The initial HTTP fetch resolves navigational redirects.
+                        # Do not delegate redirects from rendered resources to Chromium.
+                        if 300 <= upstream.status_code < 400:
+                            route.abort()
+                            return
+                        body = bytearray()
+                        for chunk in upstream.iter_bytes():
+                            remaining_bytes -= len(chunk)
+                            if remaining_bytes < 0 or monotonic() >= job.deadline:
+                                route.abort()
+                                return
+                            body.extend(chunk)
+                        route.fulfill(status=upstream.status_code, body=bytes(body), headers={
+                            key: value for key, value in upstream.headers.items() if key in _RELAY_HEADERS
+                        })
+                except (URLSecurityError, TimeoutError, httpx.HTTPError):
                     route.abort()
-                    return
-                if auth_origin and not same_origin(req.url, auth_origin):
-                    headers = {
-                        k: v for k, v in req.headers.items()
-                        if k.lower() not in {"cookie", "authorization"}
-                    }
-                    route.continue_(headers=headers)
-                    return
-                route.continue_()
 
-            page.route("**/*", _route_handler)
+            context.route("**/*", _route_handler)
+            context.route_web_socket("**/*", lambda socket: socket.close())
+            page = context.new_page()
             response = page.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
             remaining_ms = int(max(0, min(2500, (job.deadline - monotonic()) * 1000)))
             if remaining_ms > 200:
@@ -205,14 +219,15 @@ class PlaywrightFetcher:
             final_url = page.url or target_url
             try:
                 final_url = validate_fetch_url(
-                    final_url, allow_loopback=self.allow_loopback, skip_dns=self.skip_dns
+                    final_url, allow_loopback=self.allow_loopback, skip_dns=True
                 )
             except URLSecurityError as exc:
                 raise FetchBlockedError(f"Blocked rendered destination: {exc}") from exc
 
             html_text = page.content()
-            if len(html_text.encode("utf-8")) > self.max_bytes:
-                html_text = html_text[: self.max_bytes // 2]
+            encoded_html = html_text.encode("utf-8")
+            if len(encoded_html) > self.max_bytes:
+                html_text = encoded_html[: self.max_bytes].decode("utf-8", errors="ignore")
                 warnings.append({
                     "code": "truncated",
                     "message": "Rendered DOM exceeded configured byte budget.",
@@ -235,7 +250,10 @@ class PlaywrightFetcher:
                 warnings=tuple(warnings),
             )
         finally:
-            context.close()
+            try:
+                context.close()
+            finally:
+                client.close()
 
     def render(
         self,

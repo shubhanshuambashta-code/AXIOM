@@ -176,7 +176,8 @@ def test_inspect_open_validation_and_provenance_flag():
         assert c.post("/inspect", json={"contract": "wrong", "url": "https://a.example"}).status_code == 400
         assert c.post("/inspect", json={"contract": "agent-search/1", "url": "file:///etc/passwd"}).status_code == 400
 
-        insp = c.post("/inspect", json={"contract": "agent-search/1", "url": "https://docs.example/notes"})
+        insp = c.post("/inspect", json={"contract": "agent-search/1", "url": "https://docs.example/notes",
+                                        "query": "Notes"})
         assert insp.status_code == 200
         assert len(insp.data) <= 65536
         sid = insp.json["outline"][0]["slice_id"]

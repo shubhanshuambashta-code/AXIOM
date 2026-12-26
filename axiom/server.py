@@ -58,6 +58,12 @@ def create_app(
             semantic = None
 
     app = Flask(__name__)
+
+    @app.after_request
+    def prevent_evidence_caching(response):
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.register_blueprint(
         create_find_blueprint(
             discovery,
@@ -106,7 +112,6 @@ def main() -> None:
     parser.add_argument("--user-agent", default=None)
     parser.add_argument("--model-dir", type=Path, default=None)
     parser.add_argument("--allow-loopback", action="store_true")
-    parser.add_argument("--skip-dns-check", action="store_true")
     parser.add_argument("--no-playwright", action="store_true")
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--no-injection-guard", action="store_true")
@@ -127,8 +132,6 @@ def main() -> None:
         overrides["model_dir"] = args.model_dir
     if args.allow_loopback:
         overrides["allow_loopback"] = True
-    if args.skip_dns_check:
-        overrides["skip_dns_check"] = True
     if args.no_playwright:
         overrides["enable_playwright"] = False
     if args.no_cache:

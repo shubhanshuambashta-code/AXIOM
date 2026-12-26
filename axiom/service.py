@@ -7,7 +7,7 @@ from time import monotonic, time
 from axiom.browser.adaptive_fetcher import AdaptiveFetcher
 from axiom.browser.http_fetcher import FetchBlockedError, FetchNotFoundError, SafeHttpFetcher
 from axiom.browser.playwright_fetcher import PlaywrightFetcher
-from axiom.browser.security import auth_scope_id
+from axiom.browser.security import URLSecurityError, auth_scope_id, same_origin
 from axiom.config import AxiomConfig
 from axiom.extraction.document_parser import parse_document
 from axiom.extraction.section_tree import DocumentSlice, build_slices, serialize_document
@@ -85,7 +85,6 @@ class WebPipeline:
                 max_bytes=config.max_response_bytes,
                 max_redirects=config.max_redirects,
                 allow_loopback=config.allow_loopback,
-                skip_dns=config.skip_dns_check,
             )
             pw_fetcher = (
                 PlaywrightFetcher(
@@ -93,7 +92,6 @@ class WebPipeline:
                     timeout_seconds=config.playwright_timeout_seconds,
                     max_bytes=config.max_response_bytes,
                     allow_loopback=config.allow_loopback,
-                    skip_dns=config.skip_dns_check,
                 )
                 if config.enable_playwright
                 else None
@@ -103,10 +101,12 @@ class WebPipeline:
                 pw_fetcher,
                 enable_playwright=config.enable_playwright,
             )
+        if cache is not None and cache.path != ":memory:":
+            raise ValueError("The shared pipeline requires an in-memory snapshot cache.")
         if cache is not None:
             self.cache = cache
         elif config.enable_cache:
-            self.cache = SnapshotCache(config.cache_path, ttl_seconds=config.cache_ttl_seconds)
+            self.cache = SnapshotCache(":memory:", ttl_seconds=config.cache_ttl_seconds)
         else:
             self.cache = None
 
@@ -120,7 +120,12 @@ class WebPipeline:
         bypass_cache: bool = False,
     ) -> SnapshotView:
         end = deadline if deadline is not None else monotonic() + self.config.request_deadline_seconds
-        scope = auth_scope_id(account, auth_scope_url or url)
+        try:
+            if account and auth_scope_url and not same_origin(url, auth_scope_url):
+                raise URLSecurityError("Fetch target is outside the authorized origin.")
+            scope = auth_scope_id(account, auth_scope_url or url)
+        except URLSecurityError as exc:
+            raise FetchBlockedError(str(exc)) from exc
         run_id = self.config.benchmark_run_id
 
         if self.cache is not None and self.config.enable_cache and not bypass_cache:
