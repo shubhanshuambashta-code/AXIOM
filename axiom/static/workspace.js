@@ -6,6 +6,8 @@ const sources = byId("sources");
 const outline = byId("outline");
 const evidence = byId("evidence");
 const outlineWarnings = byId("outline-warnings");
+const usedSource = byId("source-used");
+const outlineSource = byId("outline-source");
 const sourceCount = byId("source-count");
 const queryInput = byId("query");
 const siteFields = ["site-url", "login-url", "username", "password", "cookie"];
@@ -37,6 +39,9 @@ function resetWorkspace() {
   activeQuery = "";
   sourceCount.textContent = "";
   outlineWarnings.replaceChildren();
+  usedSource.replaceChildren();
+  outlineSource.textContent = "";
+  outlineSource.hidden = true;
   clearPane(sources, "Search results will appear here.");
   clearPane(outline, "Select a source to inspect its sections.");
   clearPane(evidence, "Search to see the best matching passage.");
@@ -127,6 +132,27 @@ function renderWarnings(target, warnings) {
   target.append(list);
 }
 
+function sourceLink(url, label) {
+  try {
+    const link = node("a", label);
+    link.href = httpUrl(url).href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  } catch {
+    return node("span", label);
+  }
+}
+
+function showSourceUsed(source, result) {
+  const card = node("div", "", "source-used");
+  card.append(node("strong", "Source used"), node("br"),
+    sourceLink(result.provenance?.source_url || source.url, source.title));
+  usedSource.replaceChildren(card, node("h3", "All search results", "other-heading"));
+  outlineSource.textContent = source.title;
+  outlineSource.hidden = false;
+}
+
 const stopWords = new Set("a an and are as at be by did do does for from has how i in is it of on or that the to use used was were what when where which who with".split(" "));
 const processorTerms = /\b(?:processor|chipset|cpu|soc|system.on.chip|snapdragon|mediatek|helio|dimensity|exynos|unisoc)\b/i;
 
@@ -169,7 +195,7 @@ function markSelection(container, index) {
   }
 }
 
-function renderEvidence(slice, result, passage = bestPassage(activeQuery, selectedSource, slice, result.content || "")) {
+function renderEvidence(slice, result, passage = bestPassage(activeQuery, selectedSource, slice, result.content || ""), supporting = []) {
   const title = node("h3", slice.title);
   const content = node("pre", result.content || "This section contains no readable text.", "evidence-text");
   const warnings = node("div", "", "warnings");
@@ -208,13 +234,24 @@ function renderEvidence(slice, result, passage = bestPassage(activeQuery, select
     evidence.replaceChildren(title, content, warnings, details);
     return;
   }
-  const summary = node("p", passage.strong ? "Matching passage" : "Related passage. The requested details could not be confirmed.");
-  const excerpt = node("blockquote", "", "evidence-match");
-  if (passage.text) excerpt.append(node(passage.strong ? "mark" : "span", passage.text));
+  const question = node("p", activeQuery, "overview-question");
+  evidence.replaceChildren(question);
+  if (!passage.strong) {
+    evidence.append(node("p", "The pages checked did not confirm every requested detail. The closest passage is below."));
+  }
+
+  const passages = [{ passage, source: selectedSource, slice, result }, ...supporting];
+  for (const entry of passages) {
+    if (!entry.passage.text) continue;
+    const excerpt = node("blockquote", "", "evidence-match");
+    excerpt.append(node(entry.passage.strong ? "mark" : "span", entry.passage.text));
+    const citation = node("p", "", "citation");
+    citation.append(sourceLink(entry.result.provenance?.source_url || entry.source.url,
+      entry.source.title), document.createTextNode(" · " + entry.slice.title));
+    evidence.append(excerpt, citation);
+  }
   const full = node("details", "", "evidence-full");
-  full.append(node("summary", "Read full evidence"), content);
-  evidence.replaceChildren(title, summary);
-  if (passage.text) evidence.append(excerpt);
+  full.append(node("summary", "Read the original section"), title, content);
   evidence.append(warnings, full, details);
 }
 
@@ -227,6 +264,7 @@ function openSlice(slice) {
       ...accountFor(url, activeSettings),
     }, signal);
     if (signal.aborted) return;
+    showSourceUsed(selectedSource, result);
     renderEvidence(slice, result);
     message("Evidence opened.");
   }, () => clearPane(evidence, "This section could not be opened."));
@@ -241,23 +279,38 @@ async function findBestEvidence(results, signal) {
   clearPane(evidence, "Reading the top sources for a matching passage…");
   const settings = activeSettings;
   const query = activeQuery;
-  const candidates = await Promise.allSettled(results.slice(0, 3).map(async (source, sourceIndex) => {
-    const fields = { url: source.url, query, ...accountFor(source.url, settings) };
-    const inspected = await api("/inspect", fields, signal);
-    const entries = await Promise.allSettled(inspected.outline.slice(0, 2).map(async (slice, sliceIndex) => {
-      const result = await api("/open", { ...fields, slice_id: slice.slice_id }, signal);
-      if (!result.content?.trim()) return null;
-      const passage = bestPassage(query, source, slice, result.content);
-      return { source, sourceIndex, inspected, slice, sliceIndex, result, passage };
+  const inspectedSources = new Map();
+
+  async function readSections(firstSource, lastSource, startSlice, endSlice) {
+    const candidates = await Promise.allSettled(results.slice(firstSource, lastSource).map(async (source, index) => {
+      const sourceIndex = firstSource + index;
+      const fields = { url: source.url, query, ...accountFor(source.url, settings) };
+      let inspected = inspectedSources.get(sourceIndex);
+      if (!inspected) {
+        inspected = await api("/inspect", fields, signal);
+        inspectedSources.set(sourceIndex, inspected);
+      }
+      const entries = await Promise.allSettled(inspected.outline.slice(startSlice, endSlice).map(async (slice, index) => {
+        const result = await api("/open", { ...fields, slice_id: slice.slice_id }, signal);
+        if (!result.content?.trim()) return null;
+        const passage = bestPassage(query, source, slice, result.content);
+        return { source, sourceIndex, inspected, slice, sliceIndex: startSlice + index, result, passage };
+      }));
+      return entries.filter((entry) => entry.status === "fulfilled" && entry.value)
+        .map((entry) => entry.value);
     }));
-    return entries.filter((entry) => entry.status === "fulfilled" && entry.value)
-      .map((entry) => entry.value);
-  }));
+    return candidates.filter((entry) => entry.status === "fulfilled").flatMap((entry) => entry.value);
+  }
+
+  const ranked = await readSections(0, 3, 0, 2);
   if (signal.aborted) return;
-  const ranked = candidates.filter((entry) => entry.status === "fulfilled")
-    .flatMap((entry) => entry.value)
-    .sort((a, b) => Number(b.passage.strong) - Number(a.passage.strong) ||
-      b.passage.score - a.passage.score || a.sourceIndex - b.sourceIndex || a.sliceIndex - b.sliceIndex);
+  if (!ranked.some((entry) => entry.passage.strong)) {
+    message("Checking more pages and sections for a closer match…");
+    ranked.push(...(await Promise.all([readSections(0, 3, 2, 4), readSections(3, 5, 0, 4)])).flat());
+  }
+  if (signal.aborted) return;
+  ranked.sort((a, b) => Number(b.passage.strong) - Number(a.passage.strong) ||
+    b.passage.score - a.passage.score || a.sourceIndex - b.sourceIndex || a.sliceIndex - b.sliceIndex);
   const best = ranked[0];
   if (!best) {
     clearPane(evidence, "No readable evidence was returned by the top sources.");
@@ -269,13 +322,18 @@ async function findBestEvidence(results, signal) {
   renderWarnings(outlineWarnings, best.inspected.warnings);
   renderRows(outline, best.inspected.outline, (item) => [item.title, item.kind], openSlice);
   markSelection(outline, best.sliceIndex);
-  renderEvidence(best.slice, best.result, best.passage);
-  message(best.passage.strong ? "Best matching evidence opened." :
-    "The best available passage is shown. Check the sources below for more detail.");
+  showSourceUsed(best.source, best.result);
+  const supporting = ranked.find((entry) => entry.sourceIndex !== best.sourceIndex
+    && entry.passage.strong && entry.passage.text !== best.passage.text);
+  renderEvidence(best.slice, best.result, best.passage, supporting ? [supporting] : []);
+  message("Overview ready. " + inspectedSources.size + " sources read.");
 }
 
 async function inspect(source, signal) {
   selectedSource = source;
+  usedSource.replaceChildren();
+  outlineSource.textContent = source.title;
+  outlineSource.hidden = false;
   clearPane(outline, "Loading source outline…");
   clearPane(evidence, "Open a section to read its evidence.");
   outlineWarnings.replaceChildren();
@@ -290,7 +348,16 @@ async function inspect(source, signal) {
     return;
   }
   renderRows(outline, result.outline, (item) => [item.title, item.kind], openSlice);
-  message("Select a section to open its evidence.");
+  const slice = result.outline[0];
+  const opened = await api("/open", {
+    url: source.url, slice_id: slice.slice_id, ...(activeQuery && { query: activeQuery }),
+    ...accountFor(source.url, activeSettings),
+  }, signal);
+  if (signal.aborted) return;
+  markSelection(outline, 0);
+  showSourceUsed(source, opened);
+  renderEvidence(slice, opened);
+  message("Source opened. Choose another section below to explore it.");
 }
 
 byId("search-form").addEventListener("submit", (event) => {

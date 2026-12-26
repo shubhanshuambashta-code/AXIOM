@@ -16,8 +16,8 @@
   <main>
     <section class="search-panel" aria-labelledby="headline">
       <div class="orbital" aria-hidden="true"><i></i><b></b></div>
-      <h1 id="headline">Find the source. Read the evidence.</h1>
-      <p>Search for sources, explore their sections, and trace evidence back to the original.</p>
+      <h1 id="headline">Search and get a source-backed overview.</h1>
+      <p>Ask a question. AXIOM finds and reads sources, then shows the passages that address it.</p>
       <form id="search-form" class="entry" autocomplete="off">
         <label for="query" class="sr-only">Search query</label>
         <input id="query" placeholder="Search a topic, publication, or software release" required maxlength="2000">
@@ -48,16 +48,18 @@
     </section>
     <p id="status" class="status" role="status" aria-atomic="true">Search or paste a source URL to begin.</p>
     <section class="evidence-pane" aria-labelledby="evidence-title">
-      <div class="pane-head"><h2 id="evidence-title">Evidence</h2></div>
-      <div id="evidence"><p class="empty">Search to see the best matching passage.</p></div>
+      <div class="pane-head"><h2 id="evidence-title">Overview</h2></div>
+      <div id="evidence"><p class="empty">Search to see what the sources say.</p></div>
     </section>
     <div class="workspace">
       <section class="pane" aria-labelledby="sources-title">
         <div class="pane-head"><h2 id="sources-title">Sources</h2><span id="source-count"></span></div>
+        <div id="source-used"></div>
         <div id="sources" class="rows"><p class="empty">Search results will appear here.</p></div>
       </section>
       <section class="pane" aria-labelledby="outline-title">
         <div class="pane-head"><h2 id="outline-title">Outline</h2></div>
+        <p id="outline-source" class="outline-source" hidden></p>
         <div id="outline" class="rows"><p class="empty">Select a source to inspect its sections.</p></div>
         <div id="outline-warnings" class="warnings"></div>
       </section>

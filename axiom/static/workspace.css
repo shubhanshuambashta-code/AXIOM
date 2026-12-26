@@ -47,6 +47,12 @@ small, .settings-note { color: var(--muted); }
 .evidence-pane { background: #fdfbfc; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 16px; padding: 20px; }
 .evidence-match { background: #f2edf9; border-left: 3px solid #5847c0; margin: 12px 0; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .evidence-match mark { background: #e4d7ff; color: inherit; padding: 2px 0; }
+.overview-question { margin: 12px 0; font-size: 18px; line-height: 1.4; }
+.citation { margin: 0 0 16px; color: var(--muted); overflow-wrap: anywhere; font: 13px/1.55 system-ui, sans-serif; }
+.source-used { padding: 12px; margin: 8px 0; border-left: 3px solid #5847c0; background: #f2edf9; overflow-wrap: anywhere; }
+.source-used a { display: inline-block; margin-top: 5px; }
+.outline-source { margin: 9px 0; color: var(--muted); overflow-wrap: anywhere; font: 13px/1.45 system-ui, sans-serif; }
+.other-heading { font-size: 16px; margin-top: 16px; }
 .evidence-full { margin: 15px 0; }
 .evidence-full .evidence-text { margin-top: 10px; max-height: 26rem; overflow: auto; }
 .pane { padding: 20px; min-width: 0; }
