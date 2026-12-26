@@ -52,7 +52,9 @@ Supply an authorized HTML or JSON search index as `source.search_url` on `/find`
 
 HTML extraction preserves table headers and rows. Chart evidence uses source text such as SVG labels and descriptions, figure captions, and accessible canvas descriptions. Discussion extraction recognizes Schema.org comment and discussion-post markup and message entries in ARIA logs. Text-layer PDFs served as `application/pdf` are sliced by physical page. Extraction checks up to 100 pages within the response byte and text budgets. Inspect reports partial coverage when pages lack text. A document with no readable text returns an empty outline.
 
-Chromium is used for detected JavaScript shells without an account. Credentialed sources use HTTP with the existing origin restrictions. Chart pixels and geometry, scanned PDFs, encrypted PDFs, browser-only authentication, interactive loading, and messages outside the fetched view are outside current coverage.
+For image-only PDF pages, install `requirements-ocr.txt` and set `AXIOM_ENABLE_PDF_OCR=1`. The engine runs OCR locally for up to four textless pages per document within the request deadline. `/open` returns the original PDF hash and physical page locator alongside an OCR warning. Recognition can merge words or misread characters, so verify the transcription against the page.
+
+Chromium is used for detected JavaScript shells without an account. Credentialed sources use HTTP with the existing origin restrictions. Chart pixels and geometry, scanned pages beyond the optional OCR budget, encrypted PDFs, browser-only authentication, interactive loading, and messages outside the fetched view are outside current coverage.
 
 ## Ranking and access
 
