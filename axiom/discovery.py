@@ -66,9 +66,10 @@ def normalize_candidates(items: Iterable[Candidate]) -> list[Candidate]:
         snippet = item.snippet[:6000].strip() if isinstance(item.snippet, str) else ""
         headings = tuple(h[:300] for h in item.headings[:20] if isinstance(h, str)) if isinstance(item.headings, tuple) else ()
         versions = tuple(v[:50] for v in item.versions[:20] if isinstance(v, str)) if isinstance(item.versions, tuple) else ()
+        links = tuple(link for link in item.links[:12] if normalize_url(link)) if isinstance(item.links, tuple) else ()
         published = item.published_at if type(item.published_at) is date else None
         candidate = replace(item, url=url, title=title, snippet=snippet, headings=headings,
-                            versions=versions, published_at=published)
+                            versions=versions, links=links, published_at=published)
         if url in unique:
             continue
         # Restrict content deduplication to the same path and query because these

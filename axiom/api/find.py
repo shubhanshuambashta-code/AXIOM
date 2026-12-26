@@ -1,6 +1,7 @@
 """Flask adapter for the published agent-search/1 find contract."""
 
 from time import monotonic
+from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, request
 
@@ -14,6 +15,11 @@ def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15,
                           semantic: SemanticRanker | None = None,
                           follow_link: FollowLink | None = None) -> Blueprint:
     blueprint = Blueprint("axiom_find", __name__)
+
+    @blueprint.after_request
+    def prevent_response_caching(response):
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @blueprint.post("/find")
     def find():
@@ -33,10 +39,13 @@ def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15,
                 return error("unsupported", "Expected a positive max_age_days.", 400)
         source = body.get("source")
         search_url = None
+        search_origin = None
         if "source" in body:
             search_url = source.get("search_url") if isinstance(source, dict) else None
-            if not normalize_url(search_url):
+            normalized_search_url = normalize_url(search_url)
+            if not normalized_search_url:
                 return error("unsupported", "Expected an HTTP(S) search URL.", 400)
+            search_origin = urlsplit(normalized_search_url)[:2]
         account = body.get("account")
         if "account" in body:
             fields = {"username", "password", "login_url", "cookie"}
@@ -44,6 +53,14 @@ def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15,
                 isinstance(value, str) for value in account.values()
             ):
                 return error("unsupported", "Invalid account object.", 400)
+        # Public discovery has no credential scope, even when a caller sends
+        # an account field. Enforce the boundary before invoking any adapter.
+        if search_url is None:
+            account = None
+        elif account and account["login_url"]:
+            login_url = normalize_url(account["login_url"])
+            if not login_url or urlsplit(login_url)[:2] != search_origin:
+                return error("blocked", "Login URL is outside the search origin.", 403)
         if not query.strip():
             return {"results": []}
         try:
