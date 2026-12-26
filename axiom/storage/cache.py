@@ -22,13 +22,14 @@ class CachedSnapshot:
     content_hash: str
     fetched_at: float
     published_date: str | None
-    raw_html: str
+    raw_html: str | bytes
     document_json: dict[str, Any]
     warnings: list[dict[str, str]]
 
 
-def compute_content_hash(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+def compute_content_hash(source: str | bytes) -> str:
+    raw = source if isinstance(source, bytes) else source.encode("utf-8", errors="replace")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def make_snapshot_id(url: str, auth_scope: str, run_id: str, content_hash: str) -> str:
@@ -142,7 +143,7 @@ class SnapshotCache:
         run_id: str,
         render_mode: str,
         status_code: int,
-        raw_html: str,
+        raw_html: str | bytes,
         published_date: str | None,
         document_json: dict[str, Any],
         warnings: list[dict[str, str]],

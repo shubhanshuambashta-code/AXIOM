@@ -11,7 +11,17 @@ from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 from axiom.discovery import normalize_url
 from axiom.ranking import versions_in
 
-_DROP_TAGS = frozenset({"script", "style", "noscript", "svg", "canvas", "iframe", "template"})
+_DROP_TAGS = frozenset({"script", "style", "noscript", "iframe", "template"})
+_MESSAGE_SELECTOR = (
+    '[itemtype$="/Comment"], [itemtype$="/DiscussionForumPosting"], '
+    '[role="log"] > [role="listitem"], [role="log"] > article, '
+    '[role="log"] > [role="list"] > [role="listitem"]'
+)
+_BLOCK_TAGS = frozenset({
+    "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "section",
+    "article", "main", "aside", "pre", "table", "ul", "ol",
+    "blockquote", "dl", "figure", "figcaption", "axiom-graphic",
+})
 _CHROME_TAGS = frozenset({"nav", "footer", "header"})
 _HIDDEN_STYLE_RE = re.compile(
     r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$)|"
@@ -137,6 +147,52 @@ def _extract_published_date(soup: BeautifulSoup) -> str | None:
     if time_tag:
         return _parse_date_candidate(str(time_tag["datetime"]))
     return None
+
+
+def _preserve_graphic_text(soup: BeautifulSoup) -> None:
+    """Keep source labels and descriptions in DOM order without inferring values."""
+    for graphic in list(soup.find_all(["svg", "canvas"])):
+        if graphic.parent is None or graphic.find_parent(["svg", "canvas"]):
+            continue
+        if graphic.get("role") != "img" and graphic.find_parent("figure") is None:
+            graphic.decompose()
+            continue
+        labels = [str(graphic.get("aria-label", ""))]
+        for attr in ("aria-labelledby", "aria-describedby"):
+            for ref_id in str(graphic.get(attr, "")).split():
+                ref = soup.find(id=ref_id)
+                if ref is not None:
+                    labels.append(ref.get_text(" ", strip=True))
+        if graphic.name == "svg":
+            labels.extend(node.get_text(" ", strip=True) for node in graphic.find_all(["title", "desc", "text"]))
+        else:
+            labels.append(graphic.get_text(" ", strip=True))
+        replacement = soup.new_tag("axiom-graphic")
+        replacement.string = "\n".join(dict.fromkeys(filter(None, map(_clean_inline, labels))))
+        graphic.replace_with(replacement)
+
+
+def _message_heading(node: Tag, number: int) -> str:
+    author_tag = node.select_one('[itemprop="author"], [rel="author"]')
+    author = author_tag.get_text(" ", strip=True) if author_tag else ""
+    time_tag = node.find("time")
+    timestamp = ""
+    if time_tag is not None:
+        timestamp = str(time_tag.get("datetime") or time_tag.get_text(" ", strip=True))
+    return " · ".join(filter(None, (f"Message {number}", _clean_inline(author)[:100], timestamp[:60])))
+
+
+def _message_text(node: Tag, message_headings: dict[int, str]) -> str:
+    fragments: list[str] = []
+    for child in node.children:
+        if isinstance(child, NavigableString):
+            if text := _clean_inline(str(child)):
+                fragments.append(text)
+        elif isinstance(child, Tag) and id(child) not in message_headings:
+            if text := _message_text(child, message_headings):
+                fragments.append(text)
+    separator = "\n" if node.name in _BLOCK_TAGS else " "
+    return separator.join(fragments)
 
 
 def _table_to_block(table: Tag) -> DocumentBlock | None:
@@ -306,7 +362,6 @@ def parse_document(url: str, body: str, *, content_type: str = "text/html") -> P
 
     # Prefer main content container when it holds meaningful text
     full_body = soup.body or soup
-    links = _extract_links(full_body, url)
 
     # Collect and strip hidden DOM elements BEFORE extracting visible blocks
     for tag in list(full_body.find_all(True)):
@@ -318,8 +373,14 @@ def parse_document(url: str, body: str, *, content_type: str = "text/html") -> P
                 hidden_segments.append(htxt[:2000])
             tag.decompose()
 
+    _preserve_graphic_text(soup)
+    links = _extract_links(full_body, url)
+    message_nodes = full_body.select(_MESSAGE_SELECTOR)
+    message_headings = {id(node): _message_heading(node, idx) for idx, node in enumerate(message_nodes, 1)}
+    message_containers = {id(parent) for node in message_nodes for parent in node.parents}
     root = None
-    for candidate_selector in ("main", "article", '[role="main"]'):
+    selectors = ("main", '[role="main"]') if message_nodes else ("main", "article", '[role="main"]')
+    for candidate_selector in selectors:
         found = full_body.select_one(candidate_selector)
         if found and len(_clean_inline(found.get_text(" ", strip=True))) >= 60:
             root = found
@@ -331,6 +392,8 @@ def parse_document(url: str, body: str, *, content_type: str = "text/html") -> P
             if chrome.parent is None:
                 continue
             chrome_text = _clean_inline(chrome.get_text(" ", strip=True))
+            if chrome.find_parent(["article", "figure"]) or chrome.find_parent(attrs={"role": "log"}):
+                continue
             if len(chrome_text) < 500 or chrome.name == "nav":
                 chrome.decompose()
 
@@ -342,6 +405,22 @@ def parse_document(url: str, body: str, *, content_type: str = "text/html") -> P
         if not isinstance(node, Tag):
             return
         name = (node.name or "").lower()
+        if id(node) in message_headings:
+            heading = message_headings[id(node)]
+            text = _message_text(node, message_headings)
+            if text:
+                blocks.extend((
+                    DocumentBlock(kind="heading", text=heading, level=6),
+                    DocumentBlock(kind="paragraph", text=f"{heading}\n{text}"),
+                ))
+            for child in node.find_all(True, recursive=False):
+                if id(child) in message_containers or id(child) in message_headings:
+                    walk(child)
+            return
+        if name == "axiom-graphic":
+            if node.string:
+                blocks.append(DocumentBlock(kind="paragraph", text=str(node.string)))
+            return
         if name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             txt = _clean_inline(node.get_text(" ", strip=True))
             if txt:
@@ -357,7 +436,7 @@ def parse_document(url: str, body: str, *, content_type: str = "text/html") -> P
             if blk:
                 blocks.append(blk)
             return
-        if name in {"ul", "ol"}:
+        if name in {"ul", "ol"} and id(node) not in message_containers:
             # Skip tiny nav-like nested link lists only if already inside another list
             blk = _list_to_block(node)
             if blk:
@@ -373,24 +452,16 @@ def parse_document(url: str, body: str, *, content_type: str = "text/html") -> P
             if txt:
                 blocks.append(DocumentBlock(kind="paragraph", text=txt))
             return
-        # Generic container (div, section, main, article, etc.)
-        has_block_children = any(
-            isinstance(ch, Tag)
-            and ch.name in {
-                "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "section",
-                "article", "main", "aside", "pre", "table", "ul", "ol",
-                "blockquote", "dl", "figure",
-            }
-            for ch in node.children
-        )
-        if has_block_children:
+        # Walk semantic blocks and containers that carry discussion messages.
+        def is_block(child):
+            return isinstance(child, Tag) and (
+                child.name in _BLOCK_TAGS or id(child) in message_containers or id(child) in message_headings
+            )
+
+        if any(is_block(child) for child in node.children):
             text_run: list[str] = []
             for ch in node.children:
-                if isinstance(ch, Tag) and ch.name in {
-                    "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "section",
-                    "article", "main", "aside", "pre", "table", "ul", "ol",
-                    "blockquote", "dl", "figure",
-                }:
+                if is_block(ch):
                     if text_run:
                         joined = _clean_inline(" ".join(text_run))
                         if joined:

@@ -46,6 +46,14 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD/.cache/playwright"
 
 Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`). Enable loopback fetching only for controlled local fixtures. Shared snapshots stay in memory, and all app responses use `Cache-Control: no-store`. Credentialed sources use the HTTP fetcher and require HTTPS outside the loopback test configuration. See [Member 2 integration](docs/member1_integration.md).
 
+## Authorized web extraction
+
+Supply an authorized HTML or JSON search index as `source.search_url` on `/find`. Pass the result URL to `/inspect`, then send the same URL and the returned `slice_id` to `/open`. Use the same account for protected sources. With `--provenance`, `/open` returns the final source URL, snapshot and slice IDs, section path, fetch time, render mode, and a SHA-256 hash. For PDFs the hash covers the exact bytes received. For pages it covers the captured HTML or rendered DOM. Snapshots are in memory and slice IDs can change after a source update or a refetch.
+
+HTML extraction preserves table headers and rows. Chart evidence uses source text such as SVG labels and descriptions, figure captions, and accessible canvas descriptions. Discussion extraction recognizes Schema.org comment and discussion-post markup and message entries in ARIA logs. Text-layer PDFs served as `application/pdf` are sliced by physical page. Extraction checks up to 100 pages within the response byte and text budgets. Inspect reports partial coverage when pages lack text. A document with no readable text returns an empty outline.
+
+Chromium is used for detected JavaScript shells without an account. Credentialed sources use HTTP with the existing origin restrictions. Chart pixels and geometry, scanned PDFs, encrypted PDFs, browser-only authentication, interactive loading, and messages outside the fetched view are outside current coverage.
+
 ## Ranking and access
 
 BM25 ranks candidate descriptions, titles and headings. Bounded adjustments favor matching titles, identifiers and software versions. Publication dates can inform recency and historical ranking when supplied. The outward `trust` value is an uncalibrated neutral 0.5, and `role` is accepted but unused in P0.
@@ -62,6 +70,6 @@ To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache
 
 ## Results and remaining integration
 
-The local hardening branch starts from the merged PR #1. The corrected clean setup passed 81 tests and the official runner in local check mode against the three real endpoints for a public SQLite query. The [verification matrix](docs/completeness_review.md) lists which features were verified and where coverage ends. A real authorized generated-site sample and official scored practice remain outstanding.
+The local hardening branch starts from the merged PR #1. The corrected clean setup passed 81 tests and the official runner in local check mode against the three real endpoints for a public SQLite query. The [verification matrix](docs/completeness_review.md) lists which features were verified and where coverage ends. The extraction follow-up exercises all three endpoints against a controlled site, including real Chromium rendering and a cookie-protected PDF. A real authorized generated-site sample and official scored practice remain outstanding.
 
 The [authorized site check](docs/member1_integration.md#authorized-site-check) exercises the same protected slice with and without the request's account. See the [integration audit](docs/integration_audit.md) for the expanded live discovery results.

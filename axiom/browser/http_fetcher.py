@@ -53,6 +53,7 @@ class FetchResult:
     status_code: int
     content_type: str
     body: str
+    pdf_bytes: bytes | None = field(default=None, repr=False, kw_only=True)
     render_mode: str = "http"
     headers: Mapping[str, str] = field(default_factory=dict)
     login_required: bool = False
@@ -322,7 +323,8 @@ class SafeHttpFetcher:
                         raise FetchNotFoundError("Remote page returned HTTP 404.")
 
                     content_type = response.headers.get("content-type", "")
-                    if not _is_text_content_type(content_type):
+                    is_pdf = content_type.split(";", 1)[0].strip().lower() == "application/pdf"
+                    if not is_pdf and not _is_text_content_type(content_type):
                         raise FetchBlockedError(
                             f"Unsupported content type: {content_type.split(';', 1)[0]}",
                             code="unsupported",
@@ -334,7 +336,7 @@ class SafeHttpFetcher:
                             "code": "truncated",
                             "message": "Response body exceeded configured byte budget.",
                         })
-                    body = _decode_body(raw, content_type)
+                    body = "" if is_pdf else _decode_body(raw, content_type)
                     login_req = _looks_like_login_page(status, body, current_url)
 
                     # If protected and account has form-login credentials, attempt login once
@@ -370,6 +372,7 @@ class SafeHttpFetcher:
                         status_code=status,
                         content_type=content_type,
                         body=body,
+                        pdf_bytes=raw if is_pdf else None,
                         render_mode="http",
                         headers=kept_headers,
                         login_required=login_req,
