@@ -7,11 +7,13 @@ from pathlib import Path
 
 from flask import Flask
 import httpx
+from werkzeug.exceptions import HTTPException
 
 from axiom.adapters import SafeFollowLink, SafeSiteDiscovery
 from axiom.api.find import create_find_blueprint
 from axiom.api.inspect import create_inspect_blueprint
 from axiom.api.open import create_open_blueprint
+from axiom.api.schemas import error_response
 from axiom.config import AxiomConfig
 from axiom.discovery import DiscoveryRouter
 from axiom.primary_sources import FederalRegisterDiscovery, PyPIDiscovery
@@ -63,6 +65,22 @@ def create_app(
     def prevent_evidence_caching(response):
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(exc):
+        status = exc.code or 500
+        if status == 403:
+            return error_response("blocked", "The request was blocked.", status)
+        if status == 404:
+            return error_response("not_found", "The requested route was not found.", status)
+        if status < 500:
+            return error_response("unsupported", "The request is not supported.", status)
+        return error_response("internal", "The request could not be completed.", status)
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(_):
+        app.logger.error("Unhandled engine request error")
+        return error_response("internal", "The request could not be completed.", 500)
 
     app.register_blueprint(
         create_find_blueprint(

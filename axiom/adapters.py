@@ -25,8 +25,10 @@ def _parse_iso_date(raw: str | None) -> date | None:
 
 def _build_query_url(base_url: str, param_name: str, query: str) -> str:
     parts = urlsplit(base_url)
-    params = dict(parse_qsl(parts.query, keep_blank_values=True))
-    params[param_name] = query
+    # Replace only the submitted field. Some indexes use repeated filters.
+    params = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+              if key != param_name]
+    params.append((param_name, query))
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", urlencode(params), ""))
 
 
