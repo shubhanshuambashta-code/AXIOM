@@ -35,3 +35,15 @@ MODE=check ENGINE_CMD='./.venv/Scripts/python.exe server.py --port 8787' PORT=87
 ```
 
 Success requires the runner to print `Engine smoke check passed.` The command above is an integration template. The Member 1 demo serves only `/find`.
+
+### Validate the runner setup without the shared app
+
+The repository includes a test process with the real `/find` blueprint and deterministic `/inspect` and `/open` test routes. From Git Bash in the repository root, run the downloaded runner in check mode against that test process.
+
+```bash
+MODE=check PORT=18787 QUERY='AXIOM runner fixture' \
+  ENGINE_CMD='exec env PYTHONPATH=. ./.venv/Scripts/python.exe tests/runner_fixture.py --port "$PORT"' \
+  bash .cache/run-benchmark.sh
+```
+
+This fixture validates runner startup, loopback requests and the result-to-slice handoff. The production smoke check still requires Member 2's server. Start from their published branch in a separate integration checkout when it becomes available so both branches remain intact.

@@ -1,6 +1,8 @@
 # Integration and public retrieval audit
 
-The checked worktree is on `feature/member1-retrieval`. It contains the Member 1 blueprint and no shared server implementing `/inspect` and `/open`. There is no configured remote or other Git worktree. Official local smoke verification is pending access to the shared server or its worktree. The generated-site access check also needs one authorized request and protected evidence marker. [Integration instructions](member1_integration.md)
+The checked worktree is on `feature/member1-retrieval`. It contains the Member 1 blueprint. At verification time, the shared GitHub repository advertised no branches, so the shared server implementing `/inspect` and `/open` was unavailable. The generated-site access check also needs one authorized request and protected evidence marker. [Integration instructions](member1_integration.md)
+
+The downloaded official runner in `MODE=check` returned `Engine smoke check passed.` All three loopback requests returned HTTP 200. This run used the actual Member 1 `/find` blueprint plus test routes for `/inspect` and `/open`. The shared-app smoke result is pending.
 
 The clean baseline environment passed 33 tests. The existing semantic and lexical regression comparison passed with the local BGE model. The same-origin callback test verifies that a credentialed expansion skips foreign links and discards foreign-origin results. Redirect credential checks remain the shared fetcher's responsibility.
 

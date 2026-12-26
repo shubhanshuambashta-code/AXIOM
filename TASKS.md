@@ -15,5 +15,7 @@
 - [x] Add named-date, release-state and comparison handling
 - [x] Verify bounded link expansion through the Flask endpoint and shared adapter double
 - [x] Add reproducible local evaluation and JSON regression comparison
+- [x] Verify the downloaded official runner against the local test fixture
+- [ ] Integrate Member 1 with the published Member 2 server on a separate branch
 - [ ] Run the official smoke check when all three endpoints are integrated
 - [ ] Run permitted official practice after shared integration and explicit submission approval

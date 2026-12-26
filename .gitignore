@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .env
 .env.*
+.envrc
 evaluation-results/
 *.sqlite*
 .cache/
@@ -15,3 +16,6 @@ secrets.json
 *.key
 *.pfx
 *.p12
+*.egg-info/
+/build/
+/dist/
