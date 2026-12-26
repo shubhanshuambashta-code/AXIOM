@@ -3,6 +3,10 @@
 from collections.abc import Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
+from hashlib import sha256
+from urllib.parse import urlsplit
+
+from bs4 import BeautifulSoup
 import queue
 import threading
 from time import monotonic
@@ -11,9 +15,12 @@ import httpx
 from axiom.browser.http_fetcher import FetchBlockedError, FetchResult
 from axiom.browser.security import (
     URLSecurityError,
+    same_origin,
+    scoped_headers,
     validate_fetch_url,
 )
 from axiom.browser.transport import new_fetch_client, stream_checked
+from axiom.extraction.pdf_ocr import transcribe_image
 
 _BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font", "websocket"})
 _RELAY_HEADERS = frozenset({
@@ -51,11 +58,13 @@ class PlaywrightFetcher:
         timeout_seconds: float = 10.0,
         max_bytes: int = 5 * 1024 * 1024,
         allow_loopback: bool = False,
+        enable_chart_ocr: bool = False,
     ):
         self.user_agent = user_agent
         self.timeout_seconds = timeout_seconds
         self.max_bytes = max_bytes
         self.allow_loopback = allow_loopback
+        self.enable_chart_ocr = enable_chart_ocr
         self._jobs: queue.Queue[_RenderJob | None] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -150,11 +159,16 @@ class PlaywrightFetcher:
                     pass
 
     def _execute_render(self, browser, job: _RenderJob) -> FetchResult:
-        if job.account is not None:
-            raise FetchBlockedError("Credentialed requests use the HTTP fetcher only.")
         target_url = validate_fetch_url(
             job.url, allow_loopback=self.allow_loopback, skip_dns=True
         )
+        auth_origin = (job.auth_scope_url or target_url) if job.account is not None else None
+        if auth_origin and (not same_origin(target_url, auth_origin) or (
+            urlsplit(target_url).scheme != "https" and not (
+                self.allow_loopback and urlsplit(target_url).hostname in {"127.0.0.1", "::1", "localhost"}
+            )
+        )):
+            raise FetchBlockedError("Credentialed browser target is outside its network scope.")
         timeout_ms = int(max(500, min(self.timeout_seconds, job.deadline - monotonic()) * 1000))
         context = browser.new_context(
             user_agent=self.user_agent,
@@ -173,15 +187,20 @@ class PlaywrightFetcher:
             def _route_handler(route):
                 nonlocal remaining_bytes, requests_left
                 req = route.request
-                if (req.resource_type in _BLOCKED_RESOURCE_TYPES or req.method not in {"GET", "HEAD"}
+                blocked_resource = req.resource_type in _BLOCKED_RESOURCE_TYPES
+                if self.enable_chart_ocr and req.resource_type == "image":
+                    blocked_resource = False
+                if (blocked_resource or req.method not in {"GET", "HEAD"}
+                        or auth_origin and not same_origin(req.url, auth_origin)
                         or requests_left <= 0 or remaining_bytes <= 0):
                     route.abort()
                     return
                 requests_left -= 1
-                headers = {"User-Agent": self.user_agent}
-                for key in ("accept", "origin"):
-                    if key in req.headers:
-                        headers[key] = req.headers[key]
+                headers = scoped_headers(
+                    req.url, account=job.account, auth_origin=auth_origin,
+                    user_agent=self.user_agent,
+                    extra_headers={key: req.headers[key] for key in ("accept", "origin") if key in req.headers},
+                )
                 try:
                     with stream_checked(
                         client, req.method, req.url, deadline=job.deadline, headers=headers,
@@ -224,7 +243,12 @@ class PlaywrightFetcher:
             except URLSecurityError as exc:
                 raise FetchBlockedError(f"Blocked rendered destination: {exc}") from exc
 
+            if auth_origin and not same_origin(final_url, auth_origin):
+                raise FetchBlockedError("Rendered destination is outside the authorized origin.")
             html_text = page.content()
+            if self.enable_chart_ocr:
+                html_text, chart_warnings = self._chart_evidence(page, html_text, job.deadline)
+                warnings.extend(chart_warnings)
             encoded_html = html_text.encode("utf-8")
             if len(encoded_html) > self.max_bytes:
                 html_text = encoded_html[: self.max_bytes].decode("utf-8", errors="ignore")
@@ -254,6 +278,46 @@ class PlaywrightFetcher:
                 context.close()
             finally:
                 client.close()
+
+    @staticmethod
+    def _chart_evidence(page, html: str, deadline: float) -> tuple[str, list[dict[str, str]]]:
+        selector = "figure canvas, figure img, figure svg, canvas[role=img]"
+        candidates = page.locator(selector)
+        charts = []
+        partial = False
+        for index in range(min(candidates.count(), 4)):
+            target = candidates.nth(index)
+            remaining = deadline - monotonic()
+            if remaining < 1:
+                partial = True
+                break
+            try:
+                if target.locator("text, desc").count():
+                    continue
+                box = target.bounding_box(timeout=min(500, remaining * 1000))
+                if not box or box["width"] * box["height"] > 2_000_000:
+                    partial = True
+                    continue
+                screenshot = target.screenshot(timeout=min(1000, remaining * 1000), scale="css")
+                text = transcribe_image(screenshot, deadline)
+            except Exception:
+                text = ""
+            if text:
+                charts.append((index, text, sha256(screenshot).hexdigest()))
+            else:
+                partial = True
+        warnings = [{"code": "chart_ocr_partial"}] if partial or candidates.count() > 4 else []
+        if not charts:
+            return html, warnings
+        soup = BeautifulSoup(html, "lxml")
+        nodes = soup.select(selector)
+        for index, text, digest in charts:
+            if index >= len(nodes):
+                continue
+            evidence = soup.new_tag("pre")
+            evidence.string = f"Chart OCR (image SHA-256 {digest})\n{text}"
+            nodes[index].insert_after(evidence)
+        return str(soup), [*warnings, {"code": "chart_ocr"}]
 
     def render(
         self,

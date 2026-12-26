@@ -305,3 +305,127 @@ def test_scanned_pdf_ocr_over_http():
                 assert evidence["provenance"]["section_path"] == ["Page 1"]
     finally:
         engine.extensions["axiom_cleanup"]()
+
+
+def test_credentialed_javascript_uses_only_authorized_origin():
+    import pytest
+
+    pytest.importorskip("playwright.sync_api")
+    origin = Flask("credentialed_js")
+    outside = Flask("out_of_scope")
+    outside_requests = []
+    api_accounts = []
+
+    @outside.get("/capture")
+    def capture():
+        outside_requests.append(True)
+        return ""
+
+    @origin.get("/secret-data")
+    def secret_data():
+        api_accounts.append(request.cookies.get("fixture"))
+        if request.cookies.get("fixture") != "allowed":
+            return "Denied", 401
+        return {"label": "Authorized rendering returned 27 crates."}
+
+    @origin.get("/login")
+    def login():
+        return """<form method="post"><input name="username"><input type="password" name="password"></form>"""
+
+    @origin.post("/login")
+    def sign_in():
+        if request.form.get("username") != "synthetic" or request.form.get("password") != "test-only":
+            return "Denied", 401
+        return "", 200, {"Set-Cookie": "fixture=allowed; HttpOnly; Path=/"}
+
+    @origin.get("/search")
+    def search():
+        if request.cookies.get("fixture") != "allowed":
+            return "Denied", 401
+        return '<a href="/dashboard">Crate dashboard</a>'
+
+    engine = create_app(AxiomConfig(allow_loopback=True, enable_provenance=True))
+    try:
+        with serve(outside) as other:
+            @origin.get("/dashboard")
+            def dashboard():
+                if request.cookies.get("fixture") != "allowed":
+                    return "Denied", 401
+                return f"""<main id="app">Loading</main><script>
+                  fetch('/secret-data').then(r => r.json()).then(data => {{
+                    document.querySelector('main').textContent = data.label;
+                  }});
+                  fetch('{other}/capture').catch(() => {{}});
+                  fetch('/capture', {{method: 'POST'}}).catch(() => {{}});
+                  </script>"""
+
+            @origin.post("/capture")
+            def write_capture():
+                outside_requests.append(True)
+                return ""
+
+            with serve(origin) as site, serve(engine) as base:
+                with httpx.Client(base_url=base, trust_env=False, timeout=20) as client:
+                    def post(path, status=200, **data):
+                        result = client.post(path, json={"contract": "agent-search/1", **data})
+                        assert result.status_code == status, result.text
+                        return result.json()
+
+                    account = {"username": "synthetic", "password": "test-only",
+                               "login_url": site + "/login", "cookie": ""}
+                    found = post("/find", query="Crate dashboard", role=None, freshness=None,
+                                 source={"search_url": site + "/search"}, account=account)
+                    url = found["results"][0]["url"]
+                    assert url == site + "/dashboard"
+                    outline = post("/inspect", url=url, query="crates", account=account)["outline"]
+                    opened = post("/open", url=url, slice_id=outline[0]["slice_id"], account=account)
+                    assert "Authorized rendering returned 27 crates." in opened["content"]
+                    assert opened["provenance"]["render_mode"] == "playwright"
+                    post("/open", 403, url=url, slice_id=outline[0]["slice_id"])
+                    assert api_accounts == ["allowed"]
+                    assert outside_requests == []
+    finally:
+        engine.extensions["axiom_cleanup"]()
+
+
+def test_pixel_only_canvas_chart_over_http():
+    import pytest
+
+    pytest.importorskip("playwright.sync_api")
+    pytest.importorskip("rapidocr_onnxruntime")
+    origin = Flask("pixel_chart")
+
+    @origin.get("/chart")
+    def chart():
+        return """<main><h1>Inventory chart</h1><figure>
+          <canvas width="700" height="310"></canvas>
+          <figcaption>Monthly inventory</figcaption></figure>
+          <script>
+          const ctx = document.querySelector('canvas').getContext('2d');
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, 700, 310);
+          ctx.fillStyle = 'black';
+          ctx.font = 'bold 56px Arial';
+          ctx.fillText('ORCHARD', 40, 85);
+          ctx.fillText('47', 40, 165);
+          ctx.fillStyle = 'blue';
+          ctx.fillRect(40, 190, 470, 50);
+          </script></main>"""
+
+    engine = create_app(AxiomConfig(allow_loopback=True, enable_chart_ocr=True, enable_provenance=True))
+    try:
+        with serve(origin) as site, serve(engine) as base:
+            with httpx.Client(base_url=base, trust_env=False, timeout=20) as client:
+                request_body = {"contract": "agent-search/1", "url": site + "/chart"}
+                response = client.post("/inspect", json={**request_body, "query": "inventory"})
+                assert response.status_code == 200, response.text
+                chart_slice = response.json()["outline"][0]["slice_id"]
+                response = client.post("/open", json={**request_body, "slice_id": chart_slice})
+                assert response.status_code == 200, response.text
+                evidence = response.json()
+                assert "ORCHARD\n47" in evidence["content"]
+                assert "image SHA-256" in evidence["content"]
+                assert "Monthly inventory" in evidence["content"]
+                assert any("chart labels" in warning["detail"] for warning in evidence["warnings"])
+    finally:
+        engine.extensions["axiom_cleanup"]()

@@ -15,6 +15,8 @@ _WARNING_MAP = {
     "not_found": ("not_found", "The requested evidence was not found."),
     "outdated": ("outdated", "The available source may be outdated."),
     "truncated": ("partial", "The response was trimmed to fit its budget."),
+    "chart_ocr": ("other", "Some chart labels were transcribed by optical character recognition."),
+    "chart_ocr_partial": ("partial", "Optical character recognition could not read all chart images."),
     "pdf_ocr": ("other", "Some PDF text was transcribed by optical character recognition."),
     "pdf_ocr_unavailable": ("partial", "Optical character recognition could not process all eligible pages."),
     "pdf_missing_text": ("partial", "One or more PDF pages had no extractable text."),

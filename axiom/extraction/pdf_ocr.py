@@ -41,11 +41,37 @@ def transcribe(raw: bytes, pages: list[int], deadline: float) -> dict[int, str]:
     return result
 
 
+def transcribe_image(raw: bytes, deadline: float) -> str:
+    timeout = min(_MAX_SECONDS, deadline - monotonic())
+    if timeout < 0.5 or len(raw) > 5 * 1024 * 1024:
+        return ""
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "axiom.extraction.pdf_ocr", "image"],
+            input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
+        )
+        return json.loads(completed.stdout)[:_MAX_PAGE_TEXT] if completed.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return ""
+
+
 def _main() -> None:
     import pypdfium2
     from rapidocr_onnxruntime import RapidOCR
 
     recognize = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
+    if sys.argv[1:] == ["image"]:
+        from io import BytesIO
+
+        import numpy as np
+        from PIL import Image
+
+        with Image.open(BytesIO(sys.stdin.buffer.read())) as image:
+            if image.width * image.height > _MAX_PIXELS:
+                return
+            lines, _ = recognize(np.asarray(image.convert("RGB"))[:, :, ::-1].copy())
+        print(json.dumps("\n".join(line[1] for line in lines or [])[:_MAX_PAGE_TEXT]))
+        return
     with pypdfium2.PdfDocument(sys.stdin.buffer.read()) as document:
         for number in map(int, sys.argv[1:]):
             with closing(document[number - 1]) as page:

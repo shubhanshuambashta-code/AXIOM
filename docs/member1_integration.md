@@ -36,6 +36,25 @@ MODE=check ENGINE_CMD='./.venv/Scripts/python.exe server.py --port 8787' PORT=87
 
 Success requires the runner to print `Engine smoke check passed.` The command above is an integration template. The Member 1 demo serves only `/find`.
 
+### Set up official practice for Syntax Rebels
+
+The official practice preview shows prompt templates. The service supplies the private values during a run, and the official runner forwards the task's `source.search_url` and account to the engine over loopback. The published guide gives no standalone download for those generated-site credentials. For a separate `axiom.verify_site` run, request a reusable authorized sample from the organizer that includes the complete `find` request, an expected same-origin URL, and an expected evidence marker. Keep that fixture in the ignored `.cache` directory.
+
+From Git Bash in this checkout, use the official runner and enter the registered participant details locally. Edit the runner path if it was downloaded elsewhere.
+
+```bash
+read -r -p 'Registered participant name: ' NAME
+read -r -s -p 'Registered contact email: ' EMAIL
+printf '\n'
+MODE=practice TEAM_NAME='Syntax Rebels' NAME="$NAME" EMAIL="$EMAIL" ENGINE_NAME=AXIOM \
+  AXIOM_ENABLE_CHART_OCR=1 AXIOM_ENABLE_PDF_OCR=1 \
+  ENGINE_CMD='./.venv/Scripts/python.exe server.py --port 8787 --provenance' \
+  bash ../../.cache/run-benchmark.sh
+unset NAME EMAIL
+```
+
+Install the Playwright and OCR dependencies before using that configuration. The official runner starts a local engine and submits the scored practice run to the event service. Keep its resume handle and result URL private.
+
 ### Validate the runner setup without the shared app
 
 The repository includes a test process with the real `/find` blueprint and deterministic `/inspect` and `/open` test routes. From Git Bash in the repository root, run the downloaded runner in check mode against that test process.

@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from axiom.browser.http_fetcher import FetchResult, SafeHttpFetcher
 from axiom.browser.playwright_fetcher import PlaywrightFetcher
+from axiom.browser.security import same_origin
 
 _SPA_MOUNT_IDS = frozenset({"root", "app", "__next", "__nuxt", "svelte", "ember-application"})
 _LOADING_PATTERN = re.compile(
@@ -106,17 +107,29 @@ class AdaptiveFetcher:
             url, account=account, deadline=end, auth_scope_url=auth_scope_url
         )
         should_render, reason = (True, "forced") if force_js else needs_js_rendering(result)
-        if not should_render or result.pdf_bytes is not None:
+        if (not should_render and self.playwright_fetcher is not None
+                and getattr(self.playwright_fetcher, "enable_chart_ocr", False)):
+            ctype = result.content_type.split(";", 1)[0].lower()
+            if ctype in {"text/html", "application/xhtml+xml"} and re.search(
+                r"<canvas\b|<figure\b[\s\S]*?<(?:img|svg)\b", result.body, re.I,
+            ):
+                should_render, reason = True, "chart_capture"
+        if not should_render or result.pdf_bytes is not None or result.login_required or result.status_code >= 400:
             return result
-        if (account is not None or not self.enable_playwright or self.playwright_fetcher is None
+        scope = auth_scope_url or url
+        if account is not None and (
+            not result.session_cookie or not same_origin(result.final_url, scope)
+        ):
+            return replace(result, warnings=(*result.warnings, {"code": "js_render_unavailable"}))
+        if (not self.enable_playwright or self.playwright_fetcher is None
                 or monotonic() + 1.0 >= end):
             return replace(result, warnings=(*result.warnings, {"code": "js_render_unavailable"}))
         try:
             rendered = self.playwright_fetcher.render(
                 result.final_url,
-                account=account,
+                account={"cookie": result.session_cookie} if account is not None else None,
                 deadline=end,
-                auth_scope_url=auth_scope_url or result.final_url,
+                auth_scope_url=scope,
             )
             extra_warnings = list(rendered.warnings)
             if reason:

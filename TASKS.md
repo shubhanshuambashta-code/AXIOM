@@ -37,6 +37,9 @@
 - [x] Verify authorized extraction over loopback for JavaScript-rendered search and evidence, HTML tables, chart labels and descriptions, PDF text, and discussion messages
 - [x] Verify evidence handoff through all three endpoints, PDF page locators and source-byte hashes, and access isolation
 - [x] Add optional local OCR for scanned PDF pages with page provenance and bounded execution
+- [x] Verify cookie-backed, same-origin JavaScript rendering with a real Chromium session
+- [x] Verify pixel-only canvas labels through bounded local OCR
+- [x] Document how the official runner receives authorized practice task inputs and how to configure Syntax Rebels locally
 - [ ] Confirm coverage on an authorized benchmark corpus, including any scanned PDFs or graphics without source text
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval

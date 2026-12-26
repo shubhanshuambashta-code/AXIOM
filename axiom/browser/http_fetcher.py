@@ -53,6 +53,7 @@ class FetchResult:
     status_code: int
     content_type: str
     body: str
+    session_cookie: str = field(default="", repr=False, kw_only=True)
     pdf_bytes: bytes | None = field(default=None, repr=False, kw_only=True)
     render_mode: str = "http"
     headers: Mapping[str, str] = field(default_factory=dict)
@@ -372,6 +373,7 @@ class SafeHttpFetcher:
                         status_code=status,
                         content_type=content_type,
                         body=body,
+                        session_cookie=_format_cookies(effective_cookies) if same_origin(current_url, auth_origin) else "",
                         pdf_bytes=raw if is_pdf else None,
                         render_mode="http",
                         headers=kept_headers,
