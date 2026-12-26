@@ -50,6 +50,12 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD/.cache/playwright"
 
 Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`). Enable loopback fetching only for controlled local fixtures. Shared snapshots stay in memory, and all app responses use `Cache-Control: no-store`. Credentialed sources start with HTTP and require HTTPS outside the loopback test configuration. Chromium can reuse the resulting same-origin session for read-only rendering. See [Member 2 integration](docs/member1_integration.md).
 
+## Use AXIOM from an AI client
+
+Start AXIOM with `--provenance`, then open [Connect an AI client](http://127.0.0.1:8787/connect-ai). Install the optional adapter using `python -m pip install -r requirements-mcp.txt` in the AXIOM environment. Configure a local stdio MCP server in your AI client using the absolute path to the environment's Python executable and the absolute path to `axiom_mcp.py` as its first argument. For another local port, append `--api-url http://127.0.0.1:<port>`.
+
+The client can call `axiom_research` for a single automatic lookup with evidence and citations, or `axiom_find`, `axiom_inspect`, and `axiom_open` for step-by-step retrieval. Keep the AXIOM web server running while the AI client uses those tools. MCP tools accept public URLs or authorized sources reachable without a login. Use the workspace for credentialed browsing.
+
 ## Authorized web extraction
 
 Supply an authorized HTML or JSON search index as `source.search_url` on `/find`. Pass the result URL to `/inspect`, then send the same URL and the returned `slice_id` to `/open`. Use the same account for protected sources. With `--provenance`, `/open` returns the final source URL, snapshot and slice IDs, section path, fetch time, render mode, and a SHA-256 hash. For PDFs the hash covers the exact bytes received. For pages it covers the captured HTML or rendered DOM. Snapshots are in memory and slice IDs can change after a source update or a refetch.
