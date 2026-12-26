@@ -429,3 +429,63 @@ def test_pixel_only_canvas_chart_over_http():
                 assert any("chart labels" in warning["detail"] for warning in evidence["warnings"])
     finally:
         engine.extensions["axiom_cleanup"]()
+
+
+def test_mcp_client_can_research_and_open_cited_evidence():
+    import asyncio
+    import json
+    from pathlib import Path
+    import sys
+
+    import pytest
+
+    pytest.importorskip("mcp")
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    from axiom.discovery import Candidate
+
+    origin = Flask("mcp_source")
+
+    @origin.get("/report")
+    def report():
+        return "<h1>Inventory</h1><p>The sample inventory contains 47 pallets.</p>"
+
+    with serve(origin) as source:
+        url = source + "/report"
+        engine = create_app(
+            AxiomConfig(allow_loopback=True, enable_playwright=False, enable_provenance=True),
+            discovery_override=lambda *args, **kwargs: [Candidate(url, "Inventory", "Sample inventory")],
+        )
+        try:
+            with serve(engine) as base:
+                async def exercise():
+                    launcher = Path(__file__).resolve().parents[1] / "axiom_mcp.py"
+                    params = StdioServerParameters(
+                        command=sys.executable, args=[str(launcher), "--api-url", base],
+                    )
+                    async with stdio_client(params) as (reader, writer):
+                        async with ClientSession(reader, writer) as session:
+                            await session.initialize()
+                            listing = await session.list_tools()
+                            assert {tool.name for tool in listing.tools} == {
+                                "axiom_find", "axiom_inspect", "axiom_open", "axiom_research",
+                            }
+                            answer = await session.call_tool("axiom_research", {"query": "Inventory"})
+                            assert not answer.isError
+                            structured = answer.structuredContent
+                            assert json.loads(answer.content[0].text) == structured
+                            [article] = structured["inspected"]
+                            [excerpt] = article["passages"]
+                            assert article["source"]["url"] == url
+                            assert "47 pallets" in excerpt["content"]
+                            assert excerpt["provenance"]["source_url"] == url
+                            opened = await session.call_tool(
+                                "axiom_open", {"url": url, "slice_id": excerpt["slice_id"]},
+                            )
+                            assert not opened.isError
+                            assert opened.structuredContent["content"] == excerpt["content"]
+
+                asyncio.run(exercise())
+        finally:
+            engine.extensions["axiom_cleanup"]()

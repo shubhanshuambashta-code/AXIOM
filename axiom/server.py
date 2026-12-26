@@ -97,6 +97,10 @@ def create_app(
     def workspace():
         return render_template("workspace.html")
 
+    @app.get("/connect-ai")
+    def connect_ai():
+        return render_template("ai.html")
+
     @app.get("/health")
     def health():
         return {
