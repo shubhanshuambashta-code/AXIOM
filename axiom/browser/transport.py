@@ -17,8 +17,10 @@ def new_fetch_client() -> httpx.Client:
 @contextmanager
 def stream_checked(client, method, raw_url, *, deadline, timeout_seconds, allow_loopback,
                    headers=None, form=None, skip_dns=False):
-    url, address = resolve_fetch_target(raw_url, allow_loopback=allow_loopback, skip_dns=skip_dns)
-    remaining = deadline - monotonic()
+    request_deadline = min(deadline, monotonic() + timeout_seconds)
+    url, address = resolve_fetch_target(raw_url, allow_loopback=allow_loopback, skip_dns=skip_dns,
+                                        deadline=request_deadline)
+    remaining = request_deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("Fetch deadline exceeded.")
     original = httpx.URL(url)

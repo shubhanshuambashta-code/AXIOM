@@ -1,11 +1,14 @@
 """URL validation, SSRF protection, and credential scoping."""
 
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 import hmac
 import ipaddress
 import json
 import secrets
 import socket
+from threading import BoundedSemaphore
+from time import monotonic
 from urllib.parse import urlsplit
 
 from axiom.discovery import normalize_url
@@ -13,6 +16,8 @@ from axiom.discovery import normalize_url
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOCALHOST_NAMES = frozenset({"localhost", "localhost.localdomain"})
 _SCOPE_KEY = secrets.token_bytes(32)
+_DNS_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="axiom-dns")
+_DNS_SLOTS = BoundedSemaphore(4)
 
 
 class URLSecurityError(ValueError):
@@ -86,8 +91,25 @@ def validate_fetch_url(
     return resolve_fetch_target(raw_url, allow_loopback=allow_loopback, skip_dns=skip_dns)[0]
 
 
+def _lookup(host: str, port: int, deadline: float | None):
+    if deadline is None:
+        return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    remaining = deadline - monotonic()
+    if remaining <= 0 or not _DNS_SLOTS.acquire(timeout=remaining):
+        raise TimeoutError("DNS resolution budget exhausted.")
+    try:
+        pending = _DNS_WORKERS.submit(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
+    except RuntimeError:
+        _DNS_SLOTS.release()
+        raise
+    # A timed-out caller must not let a stuck OS lookup free its worker slot.
+    pending.add_done_callback(lambda _: _DNS_SLOTS.release())
+    return pending.result(timeout=max(0, deadline - monotonic()))
+
+
 def resolve_fetch_target(
     raw_url: str, *, allow_loopback: bool = False, skip_dns: bool = False,
+    deadline: float | None = None,
 ) -> tuple[str, str | None]:
     """Return the normalized origin URL and a checked numeric connection target."""
     url = normalize_url(raw_url)
@@ -117,7 +139,7 @@ def resolve_fetch_target(
 
     port = parts.port or _DEFAULT_PORTS.get(parts.scheme, 80)
     try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        infos = _lookup(host, port, deadline)
     except socket.gaierror as exc:
         raise URLSecurityError("Hostname could not be resolved.") from exc
     if not infos:

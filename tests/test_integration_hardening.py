@@ -1,11 +1,13 @@
 """Regression checks for the shared application boundaries."""
 
 import socket
+from threading import Event
 from time import monotonic
 
 import httpx
 import pytest
 
+from axiom.adapters import SafeSiteDiscovery
 from axiom.browser.adaptive_fetcher import AdaptiveFetcher
 from axiom.browser.http_fetcher import FetchResult, SafeHttpFetcher
 from axiom.browser.transport import stream_checked
@@ -37,6 +39,42 @@ def test_checked_request_uses_validated_address_and_original_tls_name(monkeypatc
     assert resolved == [("fixture.example", 8443)]
 
 
+def test_dns_timeout_aborts_before_any_connection(monkeypatch):
+    finished = Event()
+
+    def delayed_lookup(*args, **kwargs):
+        finished.wait(2)
+        return []
+
+    monkeypatch.setattr(socket, "getaddrinfo", delayed_lookup)
+    try:
+        with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("request opened"))) as client:
+            with pytest.raises(TimeoutError):
+                with stream_checked(client, "GET", "https://fixture.example/",
+                                    deadline=monotonic() + 0.1, timeout_seconds=1, allow_loopback=False):
+                    pytest.fail("request opened")
+    finally:
+        finished.set()
+
+
+def test_framework_errors_also_use_the_contract():
+    app = create_app(AxiomConfig(enable_cache=False, enable_playwright=False))
+
+    def unexpected():
+        raise RuntimeError("synthetic diagnostic must stay out of the response")
+
+    app.add_url_rule("/fixture-error", view_func=unexpected)
+    try:
+        client = app.test_client()
+        for route, status, code in (("/missing", 404, "not_found"), ("/open", 405, "unsupported"),
+                                    ("/fixture-error", 500, "internal")):
+            result = client.get(route)
+            assert result.status_code == status and result.json["error"]["code"] == code
+            assert set(result.json["error"]) == {"code", "message"}
+            assert result.headers["Cache-Control"] == "no-store"
+    finally:
+        app.extensions["axiom_cleanup"]()
+
 def test_preexisting_http_client_cookies_are_not_inherited():
     def seen(request):
         assert "cookie" not in request.headers
@@ -66,6 +104,28 @@ def test_evidence_api_rejects_foreign_login_origin_before_fetch(route):
     finally:
         app.extensions["axiom_cleanup"]()
 
+
+def test_generated_style_search_preserves_repeated_filters():
+    site = "https://fixture.example"
+
+    def handler(request):
+        assert request.url.params.get_list("facet") == ["manuals", "releases"]
+        if "term" not in request.url.params:
+            return httpx.Response(200, html='<form><input name="term" type="search"></form>')
+        assert request.url.params["term"] == "Aster release"
+        return httpx.Response(200, html='<article><a href="/release">Aster release</a></article>')
+
+    config = AxiomConfig(enable_cache=False, enable_playwright=False)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        web = WebPipeline(config, fetcher=AdaptiveFetcher(
+            SafeHttpFetcher(user_agent="AXIOM", client=http, skip_dns=True), enable_playwright=False,
+        ))
+        try:
+            found = SafeSiteDiscovery(web)("Aster release",
+                search_url=site + "/search?facet=manuals&facet=releases", account=None, deadline=monotonic() + 2)
+            assert [source.url for source in found] == [site + "/release"]
+        finally:
+            web.close()
 
 @pytest.mark.parametrize("route", ["/inspect", "/open"])
 def test_timeout_stays_within_published_error_schema(route):
