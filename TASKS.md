@@ -34,6 +34,8 @@
 - [x] Add a socket-level regression for the three endpoints, including access and error cases
 - [x] Verify the corrected development setup, full suite, and official runner in a fresh workspace environment
 - [x] Cross-reference implemented requirements with tests and manual checks in the completeness review
-- [ ] Confirm whether the authorized benchmark corpus requires chart graphics or PDF-only evidence, which the current extractor does not support
+- [x] Verify authorized extraction over loopback for JavaScript-rendered search and evidence, HTML tables, chart labels and descriptions, PDF text, and discussion messages
+- [x] Verify evidence handoff through all three endpoints, PDF page locators and source-byte hashes, and access isolation
+- [ ] Confirm coverage on an authorized benchmark corpus, including any scanned PDFs or graphics without source text
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval

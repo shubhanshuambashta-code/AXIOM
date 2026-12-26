@@ -34,7 +34,7 @@ def needs_js_rendering(result: FetchResult) -> tuple[bool, str]:
 
     soup = BeautifulSoup(html_text, "lxml")
     noscript_text = " ".join(tag.get_text(" ", strip=True) for tag in soup.find_all("noscript"))
-    for tag in soup(["script", "style", "noscript", "svg", "template"]):
+    for tag in soup(["script", "style", "noscript", "template"]):
         tag.decompose()
     body = soup.body or soup
     visible_text = " ".join(body.get_text(" ", strip=True).split())
@@ -58,6 +58,13 @@ def needs_js_rendering(result: FetchResult) -> tuple[bool, str]:
     # Placeholder loading messages dominating body text
     if text_len < 220 and _LOADING_PATTERN.search(visible_text):
         return True, "loading_placeholder"
+
+    for log in body.select('[role="log"]'):
+        if not log.get_text(strip=True):
+            return True, "empty_discussion_log"
+    for graphic in body.select("figure svg"):
+        if not graphic.find(["text", "desc", "title"]) and not graphic.find(["path", "rect", "use", "image", "circle", "line", "polygon", "polyline", "ellipse"]):
+            return True, "empty_svg_chart"
 
     # Empty data tables whose rows are hydrated via JS
     for table in body.find_all("table"):
@@ -99,13 +106,11 @@ class AdaptiveFetcher:
             url, account=account, deadline=end, auth_scope_url=auth_scope_url
         )
         should_render, reason = (True, "forced") if force_js else needs_js_rendering(result)
-        if should_render and account is not None:
+        if not should_render or result.pdf_bytes is not None:
+            return result
+        if (account is not None or not self.enable_playwright or self.playwright_fetcher is None
+                or monotonic() + 1.0 >= end):
             return replace(result, warnings=(*result.warnings, {"code": "js_render_unavailable"}))
-        if (not should_render or account is not None or not self.enable_playwright
-                or self.playwright_fetcher is None):
-            return result
-        if monotonic() + 1.0 >= end:
-            return result
         try:
             rendered = self.playwright_fetcher.render(
                 result.final_url,

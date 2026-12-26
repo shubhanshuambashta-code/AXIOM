@@ -15,6 +15,7 @@ _WARNING_MAP = {
     "not_found": ("not_found", "The requested evidence was not found."),
     "outdated": ("outdated", "The available source may be outdated."),
     "truncated": ("partial", "The response was trimmed to fit its budget."),
+    "pdf_missing_text": ("partial", "One or more PDF pages had no extractable text."),
     "partial": ("partial", "Only part of the requested source was available."),
     "js_rendered": ("other", "The source was rendered in a browser."),
     "js_render_unavailable": ("partial", "Browser rendering was unavailable."),

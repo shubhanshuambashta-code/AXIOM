@@ -92,7 +92,10 @@ def create_open_blueprint(pipeline: WebPipeline, config: AxiomConfig) -> Bluepri
                 content_hash=snapshot.content_hash,
                 injection_status=injection_status,
             )
-            payload["provenance"] = passport.to_dict()
+            payload["provenance"] = {
+                **passport.to_dict(),
+                "section_path": [part[:200] for part in target_slice.path[-16:]],
+            }
 
         # Guarantee strict UTF-8 byte ceiling (262,144 bytes per official runner).
         encoded_len = len(current_app.json.dumps(payload).encode("utf-8")) + 1

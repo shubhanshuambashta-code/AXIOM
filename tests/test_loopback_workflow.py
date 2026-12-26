@@ -90,3 +90,173 @@ def test_shared_workflow_and_failures_over_http():
                 assert denied["error"]["code"] == "blocked" and "content" not in denied
     finally:
         engine.extensions["axiom_cleanup"]()
+
+def _fixture_pdf(*pages):
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    for text in pages:
+        page = writer.add_blank_page(width=300, height=200)
+        if text is None:
+            continue
+        page[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({
+                NameObject("/F1"): DictionaryObject({
+                    NameObject("/Type"): NameObject("/Font"),
+                    NameObject("/Subtype"): NameObject("/Type1"),
+                    NameObject("/BaseFont"): NameObject("/Helvetica"),
+                }),
+            }),
+        })
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 20 150 Td ({text}) Tj ET".encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    target = BytesIO()
+    writer.write(target)
+    return target.getvalue()
+
+
+def test_authorized_pdf_and_structured_html_over_http():
+    from hashlib import sha256
+
+    origin = Flask("extraction_fixture")
+    pdf = _fixture_pdf("Annual report cover", "Amber inventory totals 47 pallets.", None)
+
+    @origin.get("/search")
+    def search():
+        return """<main><a href="/report.pdf">Amber inventory report</a>
+            <a href="/discussion">Amber shipment discussion</a></main>"""
+
+    @origin.get("/report.pdf")
+    def report():
+        if request.cookies.get("fixture") != "allowed":
+            return b"", 401, {"Content-Type": "application/pdf"}
+        return pdf, 200, {"Content-Type": "application/pdf"}
+
+    @origin.get("/broken.pdf")
+    def broken():
+        return b"invalid", 200, {"Content-Type": "application/pdf"}
+
+    @origin.get("/scan.pdf")
+    def scan():
+        return _fixture_pdf(None), 200, {"Content-Type": "application/pdf"}
+
+    @origin.get("/discussion")
+    def discussion():
+        return """<main><h1>Amber shipments</h1>
+          <h2>Shipment table</h2>
+          <table><thead><tr><th>Depot</th><th>Pallets</th></tr></thead>
+            <tbody><tr><th>North</th><td>47</td></tr></tbody></table>
+          <h2>Monthly chart</h2>
+          <figure><svg role="img"><title>Monthly volumes</title>
+            <desc>March: 42 pallets. April: 47 pallets.</desc>
+            <text>March</text><text>April</text><text hidden>discard me</text>
+          </svg><figcaption>Amber shipment volume</figcaption></figure>
+          <h2>Discussion</h2><div role="log"><div role="list">
+            <div role="listitem"><span itemprop="author">Riley</span>
+              <time datetime="2026-04-02T10:30:00Z">April 2</time>
+              <p>The shipment is ready for pickup.</p></div>
+            <div role="listitem"><span itemprop="author">Morgan</span>
+              <p>Pickup is scheduled for Friday.</p></div>
+          </div></div></main>"""
+
+    engine = create_app(AxiomConfig(allow_loopback=True, enable_playwright=False, enable_provenance=True))
+    try:
+        with serve(origin) as site, serve(engine) as base:
+            with httpx.Client(base_url=base, trust_env=False, timeout=10) as client:
+                def post(path, status=200, **body):
+                    res = client.post(path, json={"contract": "agent-search/1", **body})
+                    assert res.status_code == status, res.text
+                    assert res.headers["Cache-Control"] == "no-store"
+                    return res.json()
+
+                account = {"username": "", "password": "", "login_url": "", "cookie": "fixture=allowed"}
+                results = post("/find", query="Amber inventory report", role=None, freshness=None,
+                               source={"search_url": site + "/search"}, account=account)["results"]
+                pdf_url = next(result["url"] for result in results if result["url"].endswith("/report.pdf"))
+                outline = post("/inspect", url=pdf_url, query="Amber inventory", account=account)
+                assert outline["outline"][0]["title"] == "Page 2"
+                assert any(w["code"] == "partial" for w in outline["warnings"])
+                page_id = outline["outline"][0]["slice_id"]
+                opened = post("/open", url=pdf_url, slice_id=page_id, account=account)
+                assert opened["content"] == "Amber inventory totals 47 pallets."
+                assert opened["provenance"]["source_url"] == pdf_url
+                assert opened["provenance"]["section_path"] == ["Page 2"]
+                assert opened["provenance"]["content_hash"] == sha256(pdf).hexdigest()
+                post("/open", 403, url=pdf_url, slice_id=page_id)
+                assert post("/inspect", url=pdf_url, query="Amber inventory")["outline"] == []
+                assert post("/inspect", url=site + "/scan.pdf", query="text")["outline"] == []
+                post("/inspect", 400, url=site + "/broken.pdf", query="text")
+
+                url = site + "/discussion"
+                outline = post("/inspect", url=url, query="Amber shipments")["outline"]
+                slices = {entry["title"]: entry["slice_id"] for entry in outline}
+                assert "| North | 47 |" in post("/open", url=url, slice_id=slices["Shipment table"])["content"]
+                chart = post("/open", url=url, slice_id=slices["Monthly chart"])["content"]
+                assert "March: 42 pallets. April: 47 pallets." in chart
+                assert "Amber shipment volume" in chart and "discard me" not in chart
+                title = next(title for title in slices if title.startswith("Message 1"))
+                assert "Riley" in title and "2026-04-02T10:30:00Z" in title
+                message = post("/open", url=url, slice_id=slices[title])
+                assert "The shipment is ready for pickup." in message["content"]
+                assert "Pickup is scheduled for Friday." not in message["content"]
+    finally:
+        engine.extensions["axiom_cleanup"]()
+
+
+def test_rendered_search_and_evidence_over_http():
+    import pytest
+
+    pytest.importorskip("playwright.sync_api")
+    origin = Flask("rendering_fixture")
+
+    @origin.get("/search")
+    def search():
+        return """<main id="app">Loading</main><script>
+            document.querySelector('#app').innerHTML =
+                '<a href="/dashboard">Quarterly inventory dashboard</a>';
+            </script>"""
+
+    @origin.get("/dashboard")
+    def dashboard():
+        return """<main><h1>Quarterly inventory</h1>
+            <table><thead><tr><th>Depot</th><th>Units</th></tr></thead><tbody></tbody></table>
+            <figure><svg role="img"></svg><figcaption>Quarterly inventory chart</figcaption></figure>
+            <script>
+                fetch('/counts').then(response => response.json()).then(data => {
+                    document.querySelector('tbody').innerHTML = '<tr><td>West</td><td>' +
+                        data.units + '</td></tr>';
+                    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    label.textContent = 'West: ' + data.units + ' units';
+                    document.querySelector('svg').append(label);
+                });
+            </script></main>"""
+
+    @origin.get("/counts")
+    def counts():
+        return {"units": 63}
+
+    engine = create_app(AxiomConfig(allow_loopback=True, enable_provenance=True))
+    try:
+        with serve(origin) as site, serve(engine) as base:
+            with httpx.Client(base_url=base, trust_env=False, timeout=20) as client:
+                def post(path, **body):
+                    res = client.post(path, json={"contract": "agent-search/1", **body})
+                    assert res.status_code == 200, res.text
+                    return res.json()
+
+                found = post("/find", query="Quarterly inventory dashboard", role=None, freshness=None,
+                             source={"search_url": site + "/search"})
+                assert found["results"][0]["url"] == site + "/dashboard"
+                url = found["results"][0]["url"]
+                outline = post("/inspect", url=url, query="West inventory")
+                assert any("rendered in a browser" in w["detail"] for w in outline["warnings"])
+                opened = post("/open", url=url, slice_id=outline["outline"][0]["slice_id"])
+                assert "| West | 63 |" in opened["content"]
+                assert "West: 63 units" in opened["content"]
+                assert opened["provenance"]["render_mode"] == "playwright"
+    finally:
+        engine.extensions["axiom_cleanup"]()
