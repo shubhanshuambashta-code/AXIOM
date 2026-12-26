@@ -23,6 +23,8 @@
 - [x] Run the official smoke check (`MODE=check`) against the live integrated `server.py` (`Engine smoke check passed.`)
 - [x] Integrate both branches in a separate local worktree and verify their combined test suite
 - [x] Restrict credentialed `/find` results to the supplied search origin
-- [ ] Resolve strict response-contract and outbound network safety review findings
-- [ ] Confirm the GitHub PR link before recording its source and target branches
+- [x] Confirm the published comparison from `feature/member1-retrieval` to `feature/member2-web`
+- [x] Close the local review blockers for outbound connections, credentials and snapshots, response schema, and lxml
+- [x] Rerun the full suite and the official smoke check on the hardened integrated app
+- [ ] Review the local integration before opening a PR
 - [ ] Run permitted official practice after explicit submission approval

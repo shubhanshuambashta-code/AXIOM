@@ -38,7 +38,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD/.cache/playwright"
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`, `AXIOM_CACHE_PATH`). See [Member 2 integration](docs/member1_integration.md).
+Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`). Enable loopback fetching only for controlled local fixtures. Shared snapshots stay in memory, and all app responses use `Cache-Control: no-store`. Credentialed sources use the HTTP fetcher and require HTTPS outside the loopback test configuration. See [Member 2 integration](docs/member1_integration.md).
 
 ## Ranking and access
 
@@ -56,6 +56,6 @@ To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache
 
 ## Results and remaining integration
 
-The official runner passed in local check mode against the real integrated `/find`, `/inspect`, and `/open` endpoints for a public SQLite query. A separate loopback test exercised authenticated generated-style discovery using a synthetic upstream. A real authorized generated-site sample, strict contract and fetch-safety follow-ups, and permission for official practice remain outstanding. See the [combined integration review](docs/member2_integration_review.md) and [benchmark guide](https://hack.produck.dev/flame/benchmark).
+The hardened integration passed 77 tests and the official runner in local check mode against the real `/find`, `/inspect`, and `/open` endpoints for a public SQLite query. Separate loopback checks verified synthetic authenticated discovery and anonymous JavaScript rendering. The implementation is ready for PR review. A real authorized generated-site sample and permission for official practice remain outstanding. See the [combined integration review](docs/member2_integration_review.md) and [benchmark guide](https://hack.produck.dev/flame/benchmark).
 
 The [authorized site check](docs/member1_integration.md#authorized-site-check) exercises the same protected slice with and without the request's account. See the [integration audit](docs/integration_audit.md) for the expanded live discovery results.
