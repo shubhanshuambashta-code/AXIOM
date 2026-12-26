@@ -13,7 +13,8 @@ import httpx
 from axiom.discovery import Candidate, Discovery, normalize_url
 
 
-def public_json(client, url, params, user_agent, deadline):
+def public_json(client, url, params, user_agent, deadline, *,
+                max_bytes=256 * 1024, empty_on_not_found=False):
     timeout = min(6.0, deadline - monotonic())
     if timeout <= 0:
         raise TimeoutError("Public search deadline elapsed")
@@ -22,10 +23,12 @@ def public_json(client, url, params, user_agent, deadline):
             "GET", url, params=params,
             headers={"User-Agent": user_agent}, follow_redirects=False, timeout=timeout,
         ) as response:
+            if empty_on_not_found and response.status_code == 404:
+                return {}
             response.raise_for_status()
             body = bytearray()
             for chunk in response.iter_bytes(chunk_size=16384):
-                if monotonic() >= deadline or len(body) + len(chunk) > 256 * 1024:
+                if monotonic() >= deadline or len(body) + len(chunk) > max_bytes:
                     raise TimeoutError("Public search response exceeded its budget")
                 body.extend(chunk)
         return json.loads(body)
@@ -117,14 +120,23 @@ class RepositoryDiscovery:
 class PublicDiscovery:
     """Search Wikipedia and, when relevant, one public specialist index."""
 
-    def __init__(self, general: Discovery, scholarly: Discovery, software: Discovery):
+    def __init__(self, general: Discovery, scholarly: Discovery, software: Discovery, *,
+                 regulatory: Discovery | None = None, packages: Discovery | None = None):
         self.general = general
         self.scholarly = scholarly
         self.software = software
+        self.regulatory = regulatory
+        self.packages = packages
 
     def __call__(self, query, *, search_url, account, deadline):
+        from axiom.primary_sources import PACKAGE, REGULATORY_QUERY
+
         providers = [self.general]
-        if re.search(r"\b(doi|paper|study|proceedings|journal|author|research|published)\b|10\.\d{4,}/",
+        if self.regulatory and REGULATORY_QUERY.search(query):
+            providers.append(self.regulatory)
+        elif self.packages and PACKAGE.search(query):
+            providers.append(self.packages)
+        elif re.search(r"\b(doi|paper|study|proceedings|journal|author|research|published)\b|10\.\d{4,}/",
                      query, re.I):
             providers.append(self.scholarly)
         elif re.search(r"\b(github|repository|package|library|versions?|releases?|docs|documentation)\b",

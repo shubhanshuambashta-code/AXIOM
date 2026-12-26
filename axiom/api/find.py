@@ -80,7 +80,8 @@ def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15,
             lexical = list(reasons)
             shortlist = [available[url] for url in dict.fromkeys([*lexical, *available])][:20]
             semantic_urls = semantic.search_bounded(
-                query, shortlist, deadline=min(end, monotonic() + 1), private=account is not None,
+                query, shortlist, deadline=min(end, monotonic() + 1),
+                private=account is not None or search_url is not None,
             )
             if semantic_urls:
                 # Keep semantic-only candidates to the top five vector matches.

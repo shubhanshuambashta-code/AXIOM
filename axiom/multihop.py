@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from time import monotonic
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from axiom.discovery import Candidate, DiscoveryBlocked, normalize_url
 from axiom.ranking import tokenize
@@ -21,11 +22,17 @@ def expand(query, initial, fetch: FollowLink, *, search_url, account, deadline,
     queue = [(link, 1) for doc in initial[:4] for link in doc.links[:12] if isinstance(link, str)]
     found = []
     requests = 0
+    scope_url = normalize_url(search_url) if account is not None else None
+    if account is not None and scope_url is None:
+        return []
+    scope = urlsplit(scope_url)[:2] if scope_url else None
     while queue and requests < max_requests and monotonic() < deadline:
         queue.sort(key=lambda item: (item[1], -len(terms.intersection(tokenize(item[0])))))
         href, depth = queue.pop(0)
         url = normalize_url(href)
         if url is None or url in visited:
+            continue
+        if scope and urlsplit(url)[:2] != scope:
             continue
         visited.add(url)
         requests += 1
@@ -37,6 +44,8 @@ def expand(query, initial, fetch: FollowLink, *, search_url, account, deadline,
             continue
         resolved_url = normalize_url(doc.url)
         if not resolved_url or (resolved_url != url and resolved_url in visited):
+            continue
+        if scope and urlsplit(resolved_url)[:2] != scope:
             continue
         visited.add(resolved_url)
         found.append(doc)

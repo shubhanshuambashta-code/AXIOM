@@ -14,6 +14,7 @@ import httpx
 
 from axiom.discovery import Candidate, normalize_candidates
 from axiom.providers import PublicDiscovery, RepositoryDiscovery, ScholarlyDiscovery, WikipediaDiscovery
+from axiom.primary_sources import FederalRegisterDiscovery, PyPIDiscovery
 from axiom.ranking import rank
 from axiom.semantic import BgeEncoder, SemanticRanker, hybrid_order, reciprocal_rank_fusion
 
@@ -124,7 +125,9 @@ def main():
                 search, [(query, unquote(prefix + page), None) for query, page in topics]
             )
             public = PublicDiscovery(provider, ScholarlyDiscovery(client, args.live_user_agent),
-                                     RepositoryDiscovery(client, args.live_user_agent))
+                                     RepositoryDiscovery(client, args.live_user_agent),
+                                     regulatory=FederalRegisterDiscovery(client, args.live_user_agent),
+                                     packages=PyPIDiscovery(client, args.live_user_agent))
             def specialists(query, _):
                 docs = normalize_candidates(public(query, search_url=None, account=None,
                                                    deadline=monotonic() + 8))
@@ -134,6 +137,16 @@ def main():
                 ("The FAIR Guiding Principles for scientific data management and stewardship paper",
                  "https://doi.org/10.1038/sdata.2016.18", None),
             ])
+            varied = [
+                ("Starlette GitHub repository", "https://github.com/Kludex/starlette", None),
+                ("Deep residual learning for image recognition paper", "https://doi.org/10.1109/cvpr.2016.90", None),
+                ("uvicorn 0.34.0 on PyPI", "https://pypi.org/project/uvicorn/0.34.0/", None),
+                ("charset-normalizer 3.3.2 on PyPI", "https://pypi.org/project/charset-normalizer/3.3.2/", None),
+                ("Federal Register Standards for Accessible Medical Diagnostic Equipment 2024-16266",
+                 "https://www.federalregister.gov/documents/2024/07/25/2024-16266/standards-for-accessible-medical-diagnostic-equipment", None),
+            ]
+            report["varied_primary_wikipedia_only"] = measure(search, varied)
+            report["varied_primary_specialists"] = measure(specialists, varied)
     if args.model_dir:
         before = perf_counter()
         encoder = BgeEncoder(args.model_dir)

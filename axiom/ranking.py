@@ -68,6 +68,7 @@ def rank(query: str, candidates: list[Candidate], *, max_age_days: int | None,
     versions = versions_in(query) if VERSION_CONTEXT.search(query) else set()
     historical = cutoff_date(query)
     stable = bool(STABLE.search(query))
+    bibliographic_title = tokenize(re.sub(r"\s+(paper|article|study)$", "", query, flags=re.I))
     ranked = []
     for index, (candidate, lexical_score) in enumerate(zip(candidates, scores)):
         document = set(documents[index])
@@ -91,6 +92,11 @@ def rank(query: str, candidates: list[Candidate], *, max_age_days: int | None,
             if stable and PRERELEASE.search(" ".join((candidate.title, *candidate.headings))):
                 score -= 3.0
             if candidate.source_kind == "scholarly" and SCHOLARLY.search(query):
+                score += 3.0
+                if len(bibliographic_title) >= 3 and tokenize(candidate.title) == bibliographic_title:
+                    score += 8.0
+                    explanation = "The original publication title matches the bibliographic query."
+            if candidate.source_kind in {"federal_register", "pypi"}:
                 score += 3.0
             if candidate.source_kind == "repository" and REPOSITORY.search(query):
                 score += 2.0

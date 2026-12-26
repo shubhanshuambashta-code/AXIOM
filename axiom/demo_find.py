@@ -9,6 +9,7 @@ import httpx
 from axiom.api.find import create_find_blueprint
 from axiom.discovery import DiscoveryRouter
 from axiom.providers import PublicDiscovery, RepositoryDiscovery, ScholarlyDiscovery, WikipediaDiscovery
+from axiom.primary_sources import FederalRegisterDiscovery, PyPIDiscovery
 from axiom.semantic import BgeEncoder, SemanticRanker
 
 
@@ -31,6 +32,8 @@ def main() -> None:
                 WikipediaDiscovery(client, options.user_agent),
                 ScholarlyDiscovery(client, options.user_agent),
                 RepositoryDiscovery(client, options.user_agent),
+                regulatory=FederalRegisterDiscovery(client, options.user_agent),
+                packages=PyPIDiscovery(client, options.user_agent),
             )), semantic=semantic
         ))
         app.run(host="127.0.0.1", port=options.port)
