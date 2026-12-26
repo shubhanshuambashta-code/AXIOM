@@ -19,6 +19,7 @@ workspace = WSGIMiddleware(create_app(
 
 allowed_hosts = {
     "localhost:*", "127.0.0.1:*", "axiom-evidence-workspace.vercel.app",
+    "axiom-evidence-workspace-shubhanshuambashta-code.vercel.app",
     *(os.environ[key] for key in (
         "VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL",
     ) if os.environ.get(key)),
