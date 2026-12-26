@@ -181,14 +181,14 @@ def test_schema_and_snapshot_storage_use_safe_defaults(tmp_path):
         app.extensions["axiom_cleanup"]()
 
 
-def test_account_requests_never_reach_the_browser():
+def test_account_requests_without_a_session_never_reach_the_browser():
     class StaticHttp:
         def fetch(self, url, **kwargs):
             return FetchResult(url, url, 200, "text/html", '<div id="root"></div><script src="app.js"></script>')
 
     class UnexpectedBrowser:
         def render(self, *args, **kwargs):
-            pytest.fail("Authenticated content must stay in HTTP fetching")
+            pytest.fail("Credentialed rendering requires a scoped HTTP session")
 
     fetcher = AdaptiveFetcher(StaticHttp(), UnexpectedBrowser())
     page = fetcher.fetch("https://fixture.example/", account={"cookie": "fixture"})

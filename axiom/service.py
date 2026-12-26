@@ -91,6 +91,7 @@ class WebPipeline:
                 PlaywrightFetcher(
                     user_agent=config.user_agent,
                     timeout_seconds=config.playwright_timeout_seconds,
+                    enable_chart_ocr=config.enable_chart_ocr,
                     max_bytes=config.max_response_bytes,
                     allow_loopback=config.allow_loopback,
                 )

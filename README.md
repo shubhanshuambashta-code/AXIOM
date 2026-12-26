@@ -44,7 +44,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD/.cache/playwright"
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`). Enable loopback fetching only for controlled local fixtures. Shared snapshots stay in memory, and all app responses use `Cache-Control: no-store`. Credentialed sources use the HTTP fetcher and require HTTPS outside the loopback test configuration. See [Member 2 integration](docs/member1_integration.md).
+Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--no-injection-guard`, `--no-token-budget`, `--no-scalpel`, `--provenance`, `--allow-loopback`) or environment variables (`AXIOM_ENABLE_PLAYWRIGHT`, `AXIOM_ENABLE_CACHE`, `AXIOM_ENABLE_INJECTION_GUARD`, `AXIOM_ENABLE_TOKEN_BUDGET`, `AXIOM_ENABLE_EVIDENCE_SCALPEL`, `AXIOM_ENABLE_PROVENANCE`, `AXIOM_ALLOW_LOOPBACK`, `AXIOM_RUN_ID`). Enable loopback fetching only for controlled local fixtures. Shared snapshots stay in memory, and all app responses use `Cache-Control: no-store`. Credentialed sources start with HTTP and require HTTPS outside the loopback test configuration. Chromium can reuse the resulting same-origin session for read-only rendering. See [Member 2 integration](docs/member1_integration.md).
 
 ## Authorized web extraction
 
@@ -54,7 +54,9 @@ HTML extraction preserves table headers and rows. Chart evidence uses source tex
 
 For image-only PDF pages, install `requirements-ocr.txt` and set `AXIOM_ENABLE_PDF_OCR=1`. The engine runs OCR locally for up to four textless pages per document within the request deadline. `/open` returns the original PDF hash and physical page locator alongside an OCR warning. Recognition can merge words or misread characters, so verify the transcription against the page.
 
-Chromium is used for detected JavaScript shells without an account. Credentialed sources use HTTP with the existing origin restrictions. Chart pixels and geometry, scanned pages beyond the optional OCR budget, encrypted PDFs, browser-only authentication, interactive loading, and messages outside the fetched view are outside current coverage.
+Chromium is used for detected JavaScript shells. For protected pages it reuses an existing cookie or the session from AXIOM's same-origin HTTP form login. Protected browser requests are limited to GET and HEAD on the authorized origin. Sign-in flows that require browser interaction, cross-origin dependencies, WebSockets, and browser POST requests are outside this coverage.
+
+With the OCR dependencies installed, set `AXIOM_ENABLE_CHART_OCR=1` to capture visible canvas charts and graphics inside figures. AXIOM transcribes printed labels and values from up to four candidates per page, applies screenshot size and time limits, and includes the capture's SHA-256 alongside the transcription. OCR does not infer values from bars or lines. Scanned pages beyond the optional OCR budget, encrypted PDFs, interactive loading, and messages outside the fetched view remain unsupported.
 
 ## Ranking and access
 
