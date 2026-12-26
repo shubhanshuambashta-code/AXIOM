@@ -105,6 +105,18 @@ def test_login_origin_must_match_before_adapter_receives_account():
     assert response.headers["Cache-Control"] == "no-store"
 
 
+def test_authenticated_results_stay_on_the_supplied_search_origin():
+    site = "https://generated.example"
+    allowed = Candidate(site + ":443/evidence", "Aster release 2.4")
+    outside = Candidate("https://outside.example/evidence", "Aster release 2.4")
+    response = client(lambda *a, **kw: [outside, allowed]).post("/find", json={
+        **BASE, "source": {"search_url": site + "/search"},
+        "account": {"username": "", "password": "", "cookie": "", "login_url": site + "/login"},
+    })
+    assert response.status_code == 200
+    assert [item["url"] for item in response.json["results"]] == [site + "/evidence"]
+
+
 def test_candidate_normalization_discards_invalid_links_without_dropping_document():
     docs = [Candidate("https://example.org/", "Aster", links=None),
             Candidate("https://example.org/release", "Aster release",

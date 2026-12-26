@@ -67,6 +67,10 @@ def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15,
             candidates = normalize_candidates(
                 discovery(query, search_url=search_url, account=account, deadline=end)
             )
+            if account is not None:
+                candidates = [
+                    item for item in candidates if urlsplit(item.url)[:2] == search_origin
+                ]
         except DiscoveryBlocked:
             return error("blocked", "Search is unavailable for this source.", 403)
         except (TimeoutError, OSError):
