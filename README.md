@@ -1,6 +1,6 @@
 # AXIOM
 
-Adaptive Evidence Retrieval Infrastructure for AI Agents. This branch provides the Member 1 `POST /find` baseline for the official `agent-search/1` contract.
+Adaptive Evidence Retrieval Infrastructure for AI Agents. The local integration branch combines Member 1 discovery and ranking with Member 2 fetching and evidence extraction for `agent-search/1`.
 
 ## Run locally
 
@@ -34,6 +34,7 @@ Optional Playwright/Chromium rendering support (falls back cleanly to HTTP if ab
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-playwright.txt
+$env:PLAYWRIGHT_BROWSERS_PATH = "$PWD/.cache/playwright"
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
@@ -55,6 +56,6 @@ To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache
 
 ## Results and remaining integration
 
-See the [P0 evaluation](docs/p0_results.md) and [P1 evaluation](docs/p1_results.md) for local ranking and live discovery measurements. Official smoke and practice verification depend on an integrated server with `/inspect` and `/open`, plus a verified adapter for generated test sites. Follow the [current benchmark guide](https://hack.produck.dev/flame/benchmark) and [published runner](https://hack.produck.dev/flame/run-benchmark.sh) for those checks.
+The official runner passed in local check mode against the real integrated `/find`, `/inspect`, and `/open` endpoints for a public SQLite query. A separate loopback test exercised authenticated generated-style discovery using a synthetic upstream. A real authorized generated-site sample, strict contract and fetch-safety follow-ups, and permission for official practice remain outstanding. See the [combined integration review](docs/member2_integration_review.md) and [benchmark guide](https://hack.produck.dev/flame/benchmark).
 
 The [authorized site check](docs/member1_integration.md#authorized-site-check) exercises the same protected slice with and without the request's account. See the [integration audit](docs/integration_audit.md) for the expanded live discovery results.
