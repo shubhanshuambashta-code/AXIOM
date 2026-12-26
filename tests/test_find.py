@@ -50,7 +50,8 @@ def test_normalization():
 
 
 def test_site_routing_uses_exact_supplied_url_and_account():
-    account = dict.fromkeys(("username", "password", "login_url", "cookie"), "fixture")
+    account = {"username": "fixture", "password": "fixture", "login_url": "https://unseen.example.org/login",
+               "cookie": "fixture"}
     source = "https://unseen.example.org/search?edition=2#form"
 
     def site(query, **kwargs):
@@ -88,8 +89,39 @@ def test_public_path_never_receives_account():
         assert kwargs["account"] is None
         return ()
     account = dict.fromkeys(("username", "password", "login_url", "cookie"), "fixture")
-    response = client(DiscoveryRouter(public)).post("/find", json={**BASE, "account": account})
+    response = client(public).post("/find", json={**BASE, "account": account})
     assert response.json == {"results": []}
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_login_origin_must_match_before_adapter_receives_account():
+    response = client(lambda *a, **kw: pytest.fail("discovery called")).post("/find", json={
+        **BASE, "source": {"search_url": "https://generated.example/search"},
+        "account": {"username": "", "password": "", "cookie": "",
+                    "login_url": "https://login.example/login"},
+    })
+    assert response.status_code == 403
+    assert response.json["error"]["code"] == "blocked"
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_authenticated_results_stay_on_the_supplied_search_origin():
+    site = "https://generated.example"
+    allowed = Candidate(site + ":443/evidence", "Aster release 2.4")
+    outside = Candidate("https://outside.example/evidence", "Aster release 2.4")
+    response = client(lambda *a, **kw: [outside, allowed]).post("/find", json={
+        **BASE, "source": {"search_url": site + "/search"},
+        "account": {"username": "", "password": "", "cookie": "", "login_url": site + "/login"},
+    })
+    assert response.status_code == 200
+    assert [item["url"] for item in response.json["results"]] == [site + "/evidence"]
+
+
+def test_candidate_normalization_discards_invalid_links_without_dropping_document():
+    docs = [Candidate("https://example.org/", "Aster", links=None),
+            Candidate("https://example.org/release", "Aster release",
+                      links=("https://example.org/notes", None))]
+    assert [item.links for item in normalize_candidates(docs)] == [(), ("https://example.org/notes",)]
 
 
 def test_timeout_returns_empty():

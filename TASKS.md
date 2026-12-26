@@ -17,8 +17,34 @@
 - [x] Add reproducible local evaluation and JSON regression comparison
 - [x] Verify the downloaded official runner against the local test fixture
 - [x] Implement Member 2 server gateway, schemas, SQLite snapshot cache, adaptive fetcher, parser, section tree, Evidence Scalpel, injection guard, and token budget (`feature/member2-web`)
-- [x] Implement `SafeSiteDiscovery` and `SafeFollowLink` adapters and verify `axiom.verify_site` end-to-end against integrated Flask app
-- [ ] Obtain one authorized generated-site sample and verify it with Member 2's safe adapter
+- [x] Implement `SafeSiteDiscovery` and `SafeFollowLink` adapters
+- [x] Verify access-scoped discovery and slice access over real loopback HTTP with a synthetic upstream
 - [x] Install Playwright package and add automatic system Chrome/Edge fallback (`playwright_fetcher.py`); verified live JS rendering
 - [x] Run the official smoke check (`MODE=check`) against the live integrated `server.py` (`Engine smoke check passed.`)
-- [ ] Merge `feature/member2-web` with `feature/member1-retrieval` and run permitted official practice after explicit submission approval
+- [x] Integrate both branches in a separate local worktree and verify their combined test suite
+- [x] Restrict credentialed `/find` results to the supplied search origin
+- [x] Confirm the published comparison from `feature/member1-retrieval` to `feature/member2-web`
+- [x] Close the local review blockers for outbound connections, credentials and snapshots, response schema, and lxml
+- [x] Rerun the full suite and the official smoke check on the hardened integrated app
+- [x] Verify PR #1 is merged and preserve both local source worktrees
+- [x] Carry the four reviewed fixes onto a local branch based on the actual merge
+- [x] Bound DNS lookup time, keep framework errors in the published schema, and preserve repeated search filters
+- [x] Rerun the targeted security tests, full suite, dependency audit, and official local runner from the post-merge checkout
+- [x] Reproduce and fix the fresh development setup's missing shared dependencies
+- [x] Add a socket-level regression for the three endpoints, including access and error cases
+- [x] Verify the corrected development setup, full suite, and official runner in a fresh workspace environment
+- [x] Cross-reference implemented requirements with tests and manual checks in the completeness review
+- [x] Verify authorized extraction over loopback for JavaScript-rendered search and evidence, HTML tables, chart labels and descriptions, PDF text, and discussion messages
+- [x] Verify evidence handoff through all three endpoints, PDF page locators and source-byte hashes, and access isolation
+- [x] Add optional local OCR for scanned PDF pages with page provenance and bounded execution
+- [x] Verify cookie-backed, same-origin JavaScript rendering with a real Chromium session
+- [x] Verify pixel-only canvas labels through bounded local OCR
+- [x] Document how the official runner receives authorized practice task inputs and how to configure Syntax Rebels locally
+- [ ] Confirm coverage on an authorized benchmark corpus, including any scanned PDFs or graphics without source text
+- [ ] Review the unpublished hardening follow-up
+- [ ] Run permitted official practice after explicit submission approval
+
+- [x] Add a Vercel entry point for the public workspace and Streamable HTTP MCP
+- [x] Expose read-only retrieval tools to AI clients via local stdio MCP
+- [x] Build an automatic cited overview with expanded lookup when the first sources do not answer the question
+- [x] Add a local browser workspace for source search, direct inspection, and evidence review

@@ -7,9 +7,10 @@ from time import monotonic, time
 from axiom.browser.adaptive_fetcher import AdaptiveFetcher
 from axiom.browser.http_fetcher import FetchBlockedError, FetchNotFoundError, SafeHttpFetcher
 from axiom.browser.playwright_fetcher import PlaywrightFetcher
-from axiom.browser.security import auth_scope_id
+from axiom.browser.security import URLSecurityError, auth_scope_id, same_origin
 from axiom.config import AxiomConfig
 from axiom.extraction.document_parser import parse_document
+from axiom.extraction.pdf_parser import parse_pdf
 from axiom.extraction.section_tree import DocumentSlice, build_slices, serialize_document
 from axiom.storage.cache import CachedSnapshot, SnapshotCache, compute_content_hash, make_snapshot_id
 
@@ -85,15 +86,14 @@ class WebPipeline:
                 max_bytes=config.max_response_bytes,
                 max_redirects=config.max_redirects,
                 allow_loopback=config.allow_loopback,
-                skip_dns=config.skip_dns_check,
             )
             pw_fetcher = (
                 PlaywrightFetcher(
                     user_agent=config.user_agent,
                     timeout_seconds=config.playwright_timeout_seconds,
+                    enable_chart_ocr=config.enable_chart_ocr,
                     max_bytes=config.max_response_bytes,
                     allow_loopback=config.allow_loopback,
-                    skip_dns=config.skip_dns_check,
                 )
                 if config.enable_playwright
                 else None
@@ -103,10 +103,12 @@ class WebPipeline:
                 pw_fetcher,
                 enable_playwright=config.enable_playwright,
             )
+        if cache is not None and cache.path != ":memory:":
+            raise ValueError("The shared pipeline requires an in-memory snapshot cache.")
         if cache is not None:
             self.cache = cache
         elif config.enable_cache:
-            self.cache = SnapshotCache(config.cache_path, ttl_seconds=config.cache_ttl_seconds)
+            self.cache = SnapshotCache(":memory:", ttl_seconds=config.cache_ttl_seconds)
         else:
             self.cache = None
 
@@ -120,7 +122,12 @@ class WebPipeline:
         bypass_cache: bool = False,
     ) -> SnapshotView:
         end = deadline if deadline is not None else monotonic() + self.config.request_deadline_seconds
-        scope = auth_scope_id(account, auth_scope_url or url)
+        try:
+            if account and auth_scope_url and not same_origin(url, auth_scope_url):
+                raise URLSecurityError("Fetch target is outside the authorized origin.")
+            scope = auth_scope_id(account, auth_scope_url or url)
+        except URLSecurityError as exc:
+            raise FetchBlockedError(str(exc)) from exc
         run_id = self.config.benchmark_run_id
 
         if self.cache is not None and self.config.enable_cache and not bypass_cache:
@@ -137,12 +144,24 @@ class WebPipeline:
             deadline=end,
             auth_scope_url=auth_scope_url,
         )
-        parsed = parse_document(result.final_url, result.body, content_type=result.content_type)
-        content_hash = compute_content_hash(result.body)
-        snapshot_id = make_snapshot_id(result.final_url, scope, run_id, content_hash)
-        slices = build_slices(parsed, snapshot_id=snapshot_id)
-        doc_json = serialize_document(parsed, slices)
         warnings_list = [dict(w) for w in result.warnings]
+        source = result.body
+        if result.pdf_bytes is not None:
+            source = result.pdf_bytes
+            pdf_available = not result.login_required and result.status_code < 400
+            if pdf_available and any(w["code"] == "truncated" for w in warnings_list):
+                raise FetchBlockedError("PDF exceeds the byte budget.", code="unsupported", status=400)
+            parsed, pdf_warnings = parse_pdf(
+                result.final_url, source if pdf_available else None, end,
+                enable_ocr=self.config.enable_pdf_ocr,
+            )
+            warnings_list.extend(pdf_warnings)
+        else:
+            parsed = parse_document(result.final_url, source, content_type=result.content_type)
+        content_hash = compute_content_hash(source)
+        snapshot_id = make_snapshot_id(result.final_url, scope, run_id, content_hash)
+        slices = build_slices(parsed, snapshot_id=snapshot_id) if parsed.blocks or result.pdf_bytes is None else []
+        doc_json = serialize_document(parsed, slices)
 
         # Do not cache transient error pages other than storing snapshot for slice consistency.
         if self.cache is not None and self.config.enable_cache and result.status_code < 500:
@@ -153,7 +172,7 @@ class WebPipeline:
                 run_id=run_id,
                 render_mode=result.render_mode,
                 status_code=result.status_code,
-                raw_html=result.body,
+                raw_html=source,
                 published_date=parsed.published_date,
                 document_json=doc_json,
                 warnings=warnings_list,
@@ -176,7 +195,7 @@ class WebPipeline:
             content_hash=content_hash,
             fetched_at=time(),
             published_date=parsed.published_date,
-            raw_html=result.body,
+            raw_html=source,
             document_json=doc_json,
             warnings=warnings_list,
         )

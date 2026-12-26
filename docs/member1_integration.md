@@ -2,7 +2,7 @@
 
 Register `axiom.api.find.create_find_blueprint(discovery)` on the Flask app. The blueprint accepts the official `agent-search/1` request and emits the official response. It has no dependency on the app factory, rendering, extraction or snapshot implementation.
 
-Implement the callable `Discovery(query, *, search_url, account, deadline)` defined in `axiom.discovery`. The deadline is an absolute monotonic timestamp. The callable returns at most 60 normalized `Candidate` objects. Search URL and account are request-local. The shared fetcher must use the exact supplied search target, discover how the site accepts queries, validate destinations and redirects, scope credentials to the authorized site, and honor the deadline. Account data must stay out of logs, cache keys and ranking text. Use an opaque access scope if caching authenticated results.
+Implement the callable `Discovery(query, *, search_url, account, deadline)` defined in `axiom.discovery`. The deadline is an absolute monotonic timestamp. The callable returns at most 60 normalized `Candidate` objects. Search URL and account are request-local. The blueprint drops account data for public discovery and requires any nonempty login URL to match the supplied search origin. The shared fetcher must use the exact supplied search target, discover how the site accepts queries, validate destinations and redirects, scope credentials to the authorized site, and honor the deadline. Account data must stay out of logs, cache keys and ranking text. Use an opaque access scope if caching authenticated results. Use a separate anonymous HTTP client for public sources. Responses from `/find` carry `Cache-Control: no-store`.
 
 A candidate contains its URL, title, snippet, headings, confirmed publication date, optional versions and optional links. The publication date excludes crawl timestamps. Keep outgoing links as data for later use. Member 2 owns snapshots and slice identifiers. Member 1 can rank metadata before the full page is available.
 
@@ -35,6 +35,25 @@ MODE=check ENGINE_CMD='./.venv/Scripts/python.exe server.py --port 8787' PORT=87
 ```
 
 Success requires the runner to print `Engine smoke check passed.` The command above is an integration template. The Member 1 demo serves only `/find`.
+
+### Set up official practice for Syntax Rebels
+
+The official practice preview shows prompt templates. The service supplies the private values during a run, and the official runner forwards the task's `source.search_url` and account to the engine over loopback. The published guide gives no standalone download for those generated-site credentials. For a separate `axiom.verify_site` run, request a reusable authorized sample from the organizer that includes the complete `find` request, an expected same-origin URL, and an expected evidence marker. Keep that fixture in the ignored `.cache` directory.
+
+From Git Bash in this checkout, use the official runner and enter the registered participant details locally. Edit the runner path if it was downloaded elsewhere.
+
+```bash
+read -r -p 'Registered participant name: ' NAME
+read -r -s -p 'Registered contact email: ' EMAIL
+printf '\n'
+MODE=practice TEAM_NAME='Syntax Rebels' NAME="$NAME" EMAIL="$EMAIL" ENGINE_NAME=AXIOM \
+  AXIOM_ENABLE_CHART_OCR=1 AXIOM_ENABLE_PDF_OCR=1 \
+  ENGINE_CMD='./.venv/Scripts/python.exe server.py --port 8787 --provenance' \
+  bash ../../.cache/run-benchmark.sh
+unset NAME EMAIL
+```
+
+Install the Playwright and OCR dependencies before using that configuration. The official runner starts a local engine and submits the scored practice run to the event service. Keep its resume handle and result URL private.
 
 ### Validate the runner setup without the shared app
 

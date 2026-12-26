@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>AXIOM · Evidence workspace</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+  <script src="{{ url_for('static', filename='workspace.js') }}" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="AXIOM home"><span class="mark" aria-hidden="true"></span>AXIOM</a>
+    <a class="edition" href="{{ url_for('connect_ai') }}">Connect an AI client</a>
+  </header>
+  <main>
+    <section class="search-panel" aria-labelledby="headline">
+      <div class="orbital" aria-hidden="true"><i></i><b></b></div>
+      <h1 id="headline">Search and get a source-backed overview.</h1>
+      <p>Ask a question. AXIOM finds and reads sources, then shows the passages that address it.</p>
+      <form id="search-form" class="entry" autocomplete="off">
+        <label for="query" class="sr-only">Search query</label>
+        <input id="query" placeholder="Search a topic, publication, or software release" required maxlength="2000">
+        <button type="submit">Search</button>
+      </form>
+      <div class="options">
+        <details id="direct-settings">
+          <summary>Inspect a URL</summary>
+          <form id="direct-form" class="entry" autocomplete="off">
+            <label for="direct-url" class="sr-only">Source URL</label>
+            <input id="direct-url" type="url" placeholder="https://example.org/report.pdf" required>
+            <button type="submit">Inspect</button>
+          </form>
+        </details>
+        <details id="site-settings">
+          <summary>Authorized site settings</summary>
+          {% if public_demo %}
+          <p class="settings-note">This hosted workspace reads public pages. Run AXIOM locally to use a login or cookie.</p>
+          {% endif %}
+          <div class="fields">
+            <label>Search URL<input id="site-url" type="url" autocomplete="off" placeholder="https://example.org/search"></label>
+            {% if not public_demo %}
+            <label>Cookie <small>optional</small><input id="cookie" type="password" autocomplete="off"></label>
+            <label>Login URL <small>optional</small><input id="login-url" type="url" autocomplete="off"></label>
+            <label>Username <small>optional</small><input id="username" autocomplete="off"></label>
+            <label>Password <small>optional</small><input id="password" type="password" autocomplete="off"></label>
+            {% endif %}
+            <button type="button" id="clear-settings" class="quiet">Clear site settings</button>
+          </div>
+          <p class="settings-note">Site settings are held in this page. Clear them when you finish.</p>
+        </details>
+      </div>
+    </section>
+    <p id="status" class="status" role="status" aria-atomic="true">Search or paste a source URL to begin.</p>
+    <section class="evidence-pane" aria-labelledby="evidence-title">
+      <div class="pane-head"><h2 id="evidence-title">Overview</h2></div>
+      <div id="evidence"><p class="empty">Search to see what the sources say.</p></div>
+    </section>
+    <div class="workspace">
+      <section class="pane" aria-labelledby="sources-title">
+        <div class="pane-head"><h2 id="sources-title">Sources</h2><span id="source-count"></span></div>
+        <div id="source-used"></div>
+        <div id="sources" class="rows"><p class="empty">Search results will appear here.</p></div>
+      </section>
+      <section class="pane" aria-labelledby="outline-title">
+        <div class="pane-head"><h2 id="outline-title">Outline</h2></div>
+        <p id="outline-source" class="outline-source" hidden></p>
+        <div id="outline" class="rows"><p class="empty">Select a source to inspect its sections.</p></div>
+        <div id="outline-warnings" class="warnings"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

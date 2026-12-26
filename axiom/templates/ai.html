@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an AI client · AXIOM</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="AXIOM home"><span class="mark" aria-hidden="true"></span>AXIOM</a>
+    <a href="/">Search workspace</a>
+  </header>
+  <main class="connection">
+    <h1>Connect an AI client</h1>
+    <p>Give your AI assistant access to the same sources and evidence as the AXIOM workspace through Model Context Protocol (MCP).</p>
+    <section aria-labelledby="setup-title">
+      <h2 id="setup-title">Setup</h2>
+      {% if mcp_endpoint %}
+      <p>Add a remote MCP server in your AI client using this URL. Select Streamable HTTP if the client asks for a transport.</p>
+      <pre>{{ mcp_endpoint }}</pre>
+      <p>In Codex, run this from a terminal.</p>
+      <pre>codex mcp add axiom-web --url {{ mcp_endpoint }}</pre>
+      {% else %}
+      <ol>
+        <li>Install the MCP adapter in the AXIOM environment.
+          <pre>python -m pip install -r requirements-mcp.txt</pre>
+        </li>
+        <li>Start AXIOM with source provenance.
+          <pre>python server.py --port 8787 --provenance</pre>
+        </li>
+        <li>In your AI client, add this local stdio MCP server. Replace both paths with absolute paths to your Python executable and AXIOM checkout.
+          <pre>{
+  "mcpServers": {
+    "axiom": {
+      "command": "&lt;absolute path to AXIOM Python&gt;",
+      "args": ["&lt;absolute path to AXIOM&gt;/axiom_mcp.py"]
+    }
+  }
+}</pre>
+        </li>
+      </ol>
+      {% endif %}
+    </section>
+    <section aria-labelledby="tools-title">
+      <h2 id="tools-title">Tools the AI can use</h2>
+      <dl>
+        <dt><code>axiom_research</code></dt><dd>Search, read the leading sources, and return passages with links and section names.</dd>
+        <dt><code>axiom_find</code></dt><dd>Discover ranked source links.</dd>
+        <dt><code>axiom_inspect</code></dt><dd>Read a source outline and get section IDs.</dd>
+        <dt><code>axiom_open</code></dt><dd>Return a selected passage and its available provenance.</dd>
+      </dl>
+      <p>Try asking your AI client, “Use AXIOM to explain SQLite’s architecture and cite the source sections.”</p>
+      {% if mcp_endpoint %}
+      <p>The hosted tools read public pages and PDFs with a text layer. For credentialed sites, browser rendering, or OCR, run AXIOM locally.</p>
+      {% else %}
+      <p>The adapter connects to AXIOM over loopback. Use the local browser workspace for sign-in to protected sites.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

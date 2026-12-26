@@ -5,13 +5,15 @@ import atexit
 from dataclasses import replace
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, render_template, request
 import httpx
+from werkzeug.exceptions import HTTPException
 
 from axiom.adapters import SafeFollowLink, SafeSiteDiscovery
 from axiom.api.find import create_find_blueprint
 from axiom.api.inspect import create_inspect_blueprint
 from axiom.api.open import create_open_blueprint
+from axiom.api.schemas import error_response
 from axiom.config import AxiomConfig
 from axiom.discovery import DiscoveryRouter
 from axiom.primary_sources import FederalRegisterDiscovery, PyPIDiscovery
@@ -25,6 +27,7 @@ def create_app(
     pipeline: WebPipeline | None = None,
     public_client: httpx.Client | None = None,
     discovery_override=None,
+    public_demo: bool = False,
 ) -> Flask:
     cfg = config or AxiomConfig.from_env()
     own_pipeline = pipeline is None
@@ -58,6 +61,36 @@ def create_app(
             semantic = None
 
     app = Flask(__name__)
+
+    @app.before_request
+    def protect_hosted_access():
+        if public_demo and request.method == "POST" and request.path in {"/find", "/inspect", "/open"}:
+            body = request.get_json(silent=True)
+            if isinstance(body, dict) and "account" in body:
+                return error_response("blocked", "Use a local AXIOM instance for credentialed sources.", 403)
+        return None
+
+    @app.after_request
+    def prevent_evidence_caching(response):
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(exc):
+        status = exc.code or 500
+        if status == 403:
+            return error_response("blocked", "The request was blocked.", status)
+        if status == 404:
+            return error_response("not_found", "The requested route was not found.", status)
+        if status < 500:
+            return error_response("unsupported", "The request is not supported.", status)
+        return error_response("internal", "The request could not be completed.", status)
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(_):
+        app.logger.error("Unhandled engine request error")
+        return error_response("internal", "The request could not be completed.", 500)
+
     app.register_blueprint(
         create_find_blueprint(
             discovery,
@@ -68,6 +101,16 @@ def create_app(
     )
     app.register_blueprint(create_inspect_blueprint(web, cfg))
     app.register_blueprint(create_open_blueprint(web, cfg))
+
+    @app.get("/")
+    def workspace():
+        return render_template("workspace.html", public_demo=public_demo)
+
+    @app.get("/connect-ai")
+    def connect_ai():
+        return render_template(
+            "ai.html", mcp_endpoint=f"https://{request.host}/mcp" if public_demo else None
+        )
 
     @app.get("/health")
     def health():
@@ -106,7 +149,6 @@ def main() -> None:
     parser.add_argument("--user-agent", default=None)
     parser.add_argument("--model-dir", type=Path, default=None)
     parser.add_argument("--allow-loopback", action="store_true")
-    parser.add_argument("--skip-dns-check", action="store_true")
     parser.add_argument("--no-playwright", action="store_true")
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--no-injection-guard", action="store_true")
@@ -127,8 +169,6 @@ def main() -> None:
         overrides["model_dir"] = args.model_dir
     if args.allow_loopback:
         overrides["allow_loopback"] = True
-    if args.skip_dns_check:
-        overrides["skip_dns_check"] = True
     if args.no_playwright:
         overrides["enable_playwright"] = False
     if args.no_cache:

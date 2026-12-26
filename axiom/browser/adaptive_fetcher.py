@@ -1,13 +1,15 @@
 """HTTP-first adaptive fetcher that escalates to Playwright for JS shells."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 import re
 from time import monotonic
 
 from bs4 import BeautifulSoup
 
 from axiom.browser.http_fetcher import FetchResult, SafeHttpFetcher
-from axiom.browser.playwright_fetcher import PlaywrightFetcher, PlaywrightUnavailableError
+from axiom.browser.playwright_fetcher import PlaywrightFetcher
+from axiom.browser.security import same_origin
 
 _SPA_MOUNT_IDS = frozenset({"root", "app", "__next", "__nuxt", "svelte", "ember-application"})
 _LOADING_PATTERN = re.compile(
@@ -33,7 +35,7 @@ def needs_js_rendering(result: FetchResult) -> tuple[bool, str]:
 
     soup = BeautifulSoup(html_text, "lxml")
     noscript_text = " ".join(tag.get_text(" ", strip=True) for tag in soup.find_all("noscript"))
-    for tag in soup(["script", "style", "noscript", "svg", "template"]):
+    for tag in soup(["script", "style", "noscript", "template"]):
         tag.decompose()
     body = soup.body or soup
     visible_text = " ".join(body.get_text(" ", strip=True).split())
@@ -57,6 +59,13 @@ def needs_js_rendering(result: FetchResult) -> tuple[bool, str]:
     # Placeholder loading messages dominating body text
     if text_len < 220 and _LOADING_PATTERN.search(visible_text):
         return True, "loading_placeholder"
+
+    for log in body.select('[role="log"]'):
+        if not log.get_text(strip=True):
+            return True, "empty_discussion_log"
+    for graphic in body.select("figure svg"):
+        if not graphic.find(["text", "desc", "title"]) and not graphic.find(["path", "rect", "use", "image", "circle", "line", "polygon", "polyline", "ellipse"]):
+            return True, "empty_svg_chart"
 
     # Empty data tables whose rows are hydrated via JS
     for table in body.find_all("table"):
@@ -98,16 +107,29 @@ class AdaptiveFetcher:
             url, account=account, deadline=end, auth_scope_url=auth_scope_url
         )
         should_render, reason = (True, "forced") if force_js else needs_js_rendering(result)
-        if not should_render or not self.enable_playwright or self.playwright_fetcher is None:
+        if (not should_render and self.playwright_fetcher is not None
+                and getattr(self.playwright_fetcher, "enable_chart_ocr", False)):
+            ctype = result.content_type.split(";", 1)[0].lower()
+            if ctype in {"text/html", "application/xhtml+xml"} and re.search(
+                r"<canvas\b|<figure\b[\s\S]*?<(?:img|svg)\b", result.body, re.I,
+            ):
+                should_render, reason = True, "chart_capture"
+        if not should_render or result.pdf_bytes is not None or result.login_required or result.status_code >= 400:
             return result
-        if monotonic() + 1.0 >= end:
-            return result
+        scope = auth_scope_url or url
+        if account is not None and (
+            not result.session_cookie or not same_origin(result.final_url, scope)
+        ):
+            return replace(result, warnings=(*result.warnings, {"code": "js_render_unavailable"}))
+        if (not self.enable_playwright or self.playwright_fetcher is None
+                or monotonic() + 1.0 >= end):
+            return replace(result, warnings=(*result.warnings, {"code": "js_render_unavailable"}))
         try:
             rendered = self.playwright_fetcher.render(
                 result.final_url,
-                account=account,
+                account={"cookie": result.session_cookie} if account is not None else None,
                 deadline=end,
-                auth_scope_url=auth_scope_url or result.final_url,
+                auth_scope_url=scope,
             )
             extra_warnings = list(rendered.warnings)
             if reason:
@@ -126,7 +148,7 @@ class AdaptiveFetcher:
                 login_required=rendered.login_required or result.login_required,
                 warnings=tuple(extra_warnings),
             )
-        except (PlaywrightUnavailableError, TimeoutError, Exception):
+        except Exception:
             fallback_warnings = (
                 *result.warnings,
                 {

@@ -3,9 +3,10 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
+import ipaddress
 import re
 from time import monotonic
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 import httpx
@@ -18,6 +19,7 @@ from axiom.browser.security import (
     scoped_headers,
     validate_fetch_url,
 )
+from axiom.browser.transport import new_fetch_client, stream_checked
 
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _ALLOWED_CONTENT_TYPES = (
@@ -51,6 +53,8 @@ class FetchResult:
     status_code: int
     content_type: str
     body: str
+    session_cookie: str = field(default="", repr=False, kw_only=True)
+    pdf_bytes: bytes | None = field(default=None, repr=False, kw_only=True)
     render_mode: str = "http"
     headers: Mapping[str, str] = field(default_factory=dict)
     login_required: bool = False
@@ -130,18 +134,24 @@ class SafeHttpFetcher:
         self.max_bytes = max_bytes
         self.max_redirects = max_redirects
         self.allow_loopback = allow_loopback
-        self.skip_dns = skip_dns
+        # Only injected transports (such as a MockTransport) may bypass DNS.
+        self.skip_dns = skip_dns and client is not None
         self._external_client = client
 
     def _client(self) -> tuple[httpx.Client, bool]:
         if self._external_client is not None:
             return self._external_client, False
-        return httpx.Client(trust_env=False, follow_redirects=False), True
+        return new_fetch_client(), True
+
+    def _stream(self, client, method, url, *, deadline, headers, form=None):
+        return stream_checked(client, method, url, deadline=deadline,
+                              timeout_seconds=self.timeout_seconds, headers=headers, form=form,
+                              allow_loopback=self.allow_loopback, skip_dns=self.skip_dns)
 
     def _read_bounded(self, response: httpx.Response, deadline: float) -> tuple[bytes, bool]:
         buf = bytearray()
         truncated = False
-        for chunk in response.iter_bytes(chunk_size=16384):
+        for chunk in response.iter_bytes():
             if monotonic() >= deadline:
                 raise TimeoutError("HTTP response body exceeded deadline.")
             if len(buf) + len(chunk) > self.max_bytes:
@@ -169,15 +179,14 @@ class SafeHttpFetcher:
         login_url = validate_fetch_url(
             login_url_raw,
             allow_loopback=self.allow_loopback,
-            skip_dns=self.skip_dns,
+            skip_dns=True,
         )
         if not same_origin(login_url, auth_origin):
             return {}
-        timeout = min(self.timeout_seconds, max(0.1, deadline - monotonic()))
         cookies: dict[str, str] = {}
         try:
             headers = {"User-Agent": self.user_agent}
-            with client.stream("GET", login_url, headers=headers, follow_redirects=False, timeout=timeout) as resp:
+            with self._stream(client, "GET", login_url, headers=headers, deadline=deadline) as resp:
                 cookies.update(_extract_set_cookies(resp))
                 raw, _ = self._read_bounded(resp, deadline)
             html_text = _decode_body(raw, resp.headers.get("content-type", ""))
@@ -216,21 +225,15 @@ class SafeHttpFetcher:
             action_url = validate_fetch_url(
                 action_url,
                 allow_loopback=self.allow_loopback,
-                skip_dns=self.skip_dns,
+                skip_dns=True,
             )
             if not same_origin(action_url, auth_origin):
                 return {}
             post_headers = {"User-Agent": self.user_agent}
             if cookies:
                 post_headers["Cookie"] = _format_cookies(cookies)
-            post_timeout = min(self.timeout_seconds, max(0.1, deadline - monotonic()))
-            with client.stream(
-                "POST",
-                action_url,
-                data=payload,
-                headers=post_headers,
-                follow_redirects=False,
-                timeout=post_timeout,
+            with self._stream(
+                client, "POST", action_url, form=payload, headers=post_headers, deadline=deadline,
             ) as post_resp:
                 cookies.update(_extract_set_cookies(post_resp))
         except (httpx.HTTPError, URLSecurityError, TimeoutError):
@@ -248,12 +251,22 @@ class SafeHttpFetcher:
         end = deadline if deadline is not None else monotonic() + self.timeout_seconds
         try:
             current_url = validate_fetch_url(
-                url, allow_loopback=self.allow_loopback, skip_dns=self.skip_dns
+                url, allow_loopback=self.allow_loopback, skip_dns=True
             )
+            auth_origin = auth_origin_for(account, auth_scope_url or current_url)
+            if auth_origin and not same_origin(current_url, auth_origin):
+                raise URLSecurityError("Fetch target is outside the authorized origin.")
+            if auth_origin and urlsplit(current_url).scheme != "https":
+                host = urlsplit(current_url).hostname or ""
+                try:
+                    loopback = ipaddress.ip_address(host).is_loopback
+                except ValueError:
+                    loopback = host == "localhost" or host.endswith(".localhost")
+                if not (self.allow_loopback and loopback):
+                    raise URLSecurityError("Credentialed requests require HTTPS.")
         except URLSecurityError as exc:
             raise FetchBlockedError(str(exc), code="blocked", status=403) from exc
 
-        auth_origin = auth_origin_for(account, auth_scope_url or current_url) if account else None
         effective_cookies: dict[str, str] = {}
         if account and account.get("cookie"):
             effective_cookies.update(parse_cookie_header(account["cookie"]))
@@ -266,8 +279,6 @@ class SafeHttpFetcher:
                 remaining = end - monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Fetch deadline exceeded.")
-                timeout = min(self.timeout_seconds, remaining)
-
                 scoped_account = dict(account) if account else None
                 if scoped_account is not None and effective_cookies:
                     scoped_account["cookie"] = _format_cookies(effective_cookies)
@@ -278,8 +289,8 @@ class SafeHttpFetcher:
                     auth_origin=auth_origin,
                     user_agent=self.user_agent,
                 )
-                with client.stream(
-                    "GET", current_url, headers=headers, follow_redirects=False, timeout=timeout
+                with self._stream(
+                    client, "GET", current_url, headers=headers, deadline=end
                 ) as response:
                     status = response.status_code
                     if same_origin(current_url, auth_origin):
@@ -296,7 +307,7 @@ class SafeHttpFetcher:
                             next_url = validate_fetch_url(
                                 next_raw,
                                 allow_loopback=self.allow_loopback,
-                                skip_dns=self.skip_dns,
+                                skip_dns=True,
                             )
                         except URLSecurityError as exc:
                             raise FetchBlockedError(f"Blocked redirect target: {exc}") from exc
@@ -313,7 +324,8 @@ class SafeHttpFetcher:
                         raise FetchNotFoundError("Remote page returned HTTP 404.")
 
                     content_type = response.headers.get("content-type", "")
-                    if not _is_text_content_type(content_type):
+                    is_pdf = content_type.split(";", 1)[0].strip().lower() == "application/pdf"
+                    if not is_pdf and not _is_text_content_type(content_type):
                         raise FetchBlockedError(
                             f"Unsupported content type: {content_type.split(';', 1)[0]}",
                             code="unsupported",
@@ -325,7 +337,7 @@ class SafeHttpFetcher:
                             "code": "truncated",
                             "message": "Response body exceeded configured byte budget.",
                         })
-                    body = _decode_body(raw, content_type)
+                    body = "" if is_pdf else _decode_body(raw, content_type)
                     login_req = _looks_like_login_page(status, body, current_url)
 
                     # If protected and account has form-login credentials, attempt login once
@@ -361,12 +373,20 @@ class SafeHttpFetcher:
                         status_code=status,
                         content_type=content_type,
                         body=body,
+                        session_cookie=_format_cookies(effective_cookies) if same_origin(current_url, auth_origin) else "",
+                        pdf_bytes=raw if is_pdf else None,
                         render_mode="http",
                         headers=kept_headers,
                         login_required=login_req,
                         warnings=tuple(warnings),
                     )
             raise FetchBlockedError("Too many redirects.")
+        except URLSecurityError as exc:
+            raise FetchBlockedError(str(exc)) from exc
+        except httpx.TimeoutException as exc:
+            raise TimeoutError("HTTP fetch timed out.") from exc
+        except httpx.HTTPError as exc:
+            raise OSError("HTTP fetch failed.") from exc
         finally:
             if should_close:
                 client.close()
