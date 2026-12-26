@@ -1,6 +1,7 @@
 """Deterministic BM25 and lightweight exact and temporal adjustments."""
 
 from datetime import date
+from math import log10
 import re
 from urllib.parse import unquote, urlsplit
 
@@ -13,8 +14,14 @@ TOKEN = re.compile(r"[\w]+(?:[./:+#-]+[\w]+)*(?:\(\)|\+\+|#)?", re.UNICODE)
 VERSION = re.compile(r"(?<![\w.])v?(\d+\.\d+(?:\.\d+)*)(?![\w.]|%)", re.I)
 VERSION_CONTEXT = re.compile(r"\b(?:versions?|releases?|stable|docs|compatib\w+|upgrade|v\d)", re.I)
 IDENTIFIER = re.compile(r"[_/]|\(\)|[a-z]\d|[a-z]-\d|\+\+|#|[a-z]\.[a-z]", re.I)
-CUTOFF = re.compile(r"\b(as of|before|by)\s+(\d{4}-\d{2}-\d{2})\b", re.I)
+CUTOFF = re.compile(
+    r"\b(as of|before|by)\s+(\d{4}-\d{2}-\d{2}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})\b", re.I
+)
 LATEST = re.compile(r"\b(latest|newest|current|most recent)\b", re.I)
+PRERELEASE = re.compile(r"\b(alpha|beta|preview|release candidate|pre-release|prerelease|rc\d+)\b", re.I)
+STABLE = re.compile(r"\b(stable|final release)\b", re.I)
+SCHOLARLY = re.compile(r"\b(paper|proceedings|journal|study|doi)\b|10\.\d{4,}/", re.I)
+REPOSITORY = re.compile(r"\b(github|repository|package|library|docs|documentation|releases?)\b", re.I)
 STOP = frozenset("a an and are as at be by for from how in is it of on or that the to was were what when where which who with".split())
 
 
@@ -24,6 +31,19 @@ def tokenize(text: str) -> list[str]:
 
 def versions_in(text: str) -> set[str]:
     return set(VERSION.findall(text))
+
+
+def cutoff_date(query: str) -> tuple[str, date] | None:
+    from datetime import datetime
+
+    match = CUTOFF.search(query)
+    if match:
+        for pattern in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y"):
+            try:
+                return match[1].lower(), datetime.strptime(match[2].replace(",", ""), pattern).date()
+            except ValueError:
+                continue
+    return None
 
 
 def candidate_versions(candidate: Candidate) -> set[str]:
@@ -46,11 +66,8 @@ def rank(query: str, candidates: list[Candidate], *, max_age_days: int | None,
     scores = BM25Plus(documents, delta=0).get_scores(tokens)
     exact = {token for token in tokens if IDENTIFIER.search(token)}
     versions = versions_in(query) if VERSION_CONTEXT.search(query) else set()
-    cutoff_match = CUTOFF.search(query)
-    try:
-        cutoff = date.fromisoformat(cutoff_match[2]) if cutoff_match else None
-    except ValueError:
-        cutoff = None
+    historical = cutoff_date(query)
+    stable = bool(STABLE.search(query))
     ranked = []
     for index, (candidate, lexical_score) in enumerate(zip(candidates, scores)):
         document = set(documents[index])
@@ -71,15 +88,34 @@ def rank(query: str, candidates: list[Candidate], *, max_age_days: int | None,
                 explanation = "Matches a requested version in source metadata."
             elif versions and candidate_versions(candidate):
                 score -= 3.0
+            if stable and PRERELEASE.search(" ".join((candidate.title, *candidate.headings))):
+                score -= 3.0
+            if candidate.source_kind == "scholarly" and SCHOLARLY.search(query):
+                score += 3.0
+            if candidate.source_kind == "repository" and REPOSITORY.search(query):
+                score += 2.0
+                if type(candidate.popularity) is int and candidate.popularity > 0:
+                    score += min(4.0, log10(candidate.popularity + 1))
             if candidate.published_at:
-                if cutoff and (candidate.published_at > cutoff or
-                               (candidate.published_at == cutoff and cutoff_match[1].lower() == "before")):
+                if historical and (candidate.published_at > historical[1] or
+                                   (candidate.published_at == historical[1] and historical[0] == "before")):
                     score -= 2.5
                 elif max_age_days and (today - candidate.published_at).days > max_age_days:
                     score -= 2.5
-                elif max_age_days or (LATEST.search(query) and not versions and not cutoff):
+                elif max_age_days or (LATEST.search(query) and not versions and not historical):
                     age = max(0, (today - candidate.published_at).days)
                     score += 1.5 / (1 + age / 365)
         ranked.append((-score, index, candidate, explanation))
     ranked.sort(key=lambda result: (result[0], result[1]))
+    if adjustments and len(versions) > 1:
+        represented = set()
+        first, rest = [], []
+        for entry in ranked:
+            matches = candidate_versions(entry[2]) & versions
+            if matches - represented:
+                first.append(entry)
+                represented |= matches
+            else:
+                rest.append(entry)
+        ranked = first + rest
     return [(candidate, explanation) for _, _, candidate, explanation in ranked]

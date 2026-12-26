@@ -1,0 +1,3 @@
+-r requirements-member1.txt
+onnxruntime>=1.25,<2
+tokenizers>=0.22,<1

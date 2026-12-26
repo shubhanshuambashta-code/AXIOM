@@ -21,6 +21,8 @@ class Candidate:
     published_at: date | None = None
     versions: tuple[str, ...] = ()
     links: tuple[str, ...] = ()
+    source_kind: str = ""
+    popularity: int = 0
 
 
 class DiscoveryBlocked(Exception):

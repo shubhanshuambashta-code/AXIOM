@@ -5,10 +5,14 @@ from time import monotonic
 from flask import Blueprint, current_app, request
 
 from axiom.discovery import Discovery, DiscoveryBlocked, normalize_candidates, normalize_url
-from axiom.ranking import rank
+from axiom.multihop import FollowLink, expand
+from axiom.ranking import CUTOFF, IDENTIFIER, LATEST, VERSION_CONTEXT, rank, tokenize, versions_in
+from axiom.semantic import SemanticRanker, hybrid_order
 
 
-def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15) -> Blueprint:
+def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15,
+                          semantic: SemanticRanker | None = None,
+                          follow_link: FollowLink | None = None) -> Blueprint:
     blueprint = Blueprint("axiom_find", __name__)
 
     @blueprint.post("/find")
@@ -54,8 +58,37 @@ def create_find_blueprint(discovery: Discovery, *, deadline_seconds: float = 15)
         except Exception:
             current_app.logger.error("Search provider failed")
             return error("internal", "Search provider failed.", 500)
+        ranked = rank(query, candidates, max_age_days=days)
+        if follow_link and (len(ranked) < 3 or any(
+            token in {"compare", "previous", "both", "versus"} for token in tokenize(query)
+        )):
+            seeds = [doc for doc, _ in ranked] or candidates
+            try:
+                additions = expand(query, seeds, follow_link, search_url=search_url, account=account,
+                                   deadline=min(end, monotonic() + 4))
+            except Exception:
+                current_app.logger.warning("Link expansion unavailable")
+            else:
+                candidates = normalize_candidates([*additions, *candidates])
+                ranked = rank(query, candidates, max_age_days=days)
+        exact_search = (any(IDENTIFIER.search(token) for token in tokenize(query))
+                        or VERSION_CONTEXT.search(query) and versions_in(query)
+                        or days is not None or CUTOFF.search(query) or LATEST.search(query))
+        if semantic and not exact_search:
+            available = {candidate.url: candidate for candidate in candidates}
+            reasons = {candidate.url: reason for candidate, reason in ranked}
+            lexical = list(reasons)
+            shortlist = [available[url] for url in dict.fromkeys([*lexical, *available])][:20]
+            semantic_urls = semantic.search_bounded(
+                query, shortlist, deadline=min(end, monotonic() + 1), private=account is not None,
+            )
+            if semantic_urls:
+                # Keep semantic-only candidates to the top five vector matches.
+                fused = hybrid_order(query, lexical, semantic_urls, available)
+                ranked = [(available[url], reasons.get(url, "Related to the query by semantic similarity."))
+                          for url in fused]
         results = []
-        for candidate, reason in rank(query, candidates, max_age_days=days)[:10]:
+        for candidate, reason in ranked[:10]:
             result = {
                 "url": candidate.url,
                 "title": candidate.title,

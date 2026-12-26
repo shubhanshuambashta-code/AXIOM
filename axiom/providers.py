@@ -1,6 +1,8 @@
 """Public discovery through the documented MediaWiki Action API."""
 
 from html import unescape
+from datetime import date
+from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import re
 from time import monotonic
@@ -8,7 +10,148 @@ from urllib.parse import quote
 
 import httpx
 
-from axiom.discovery import Candidate
+from axiom.discovery import Candidate, Discovery, normalize_url
+
+
+def public_json(client, url, params, user_agent, deadline):
+    timeout = min(6.0, deadline - monotonic())
+    if timeout <= 0:
+        raise TimeoutError("Public search deadline elapsed")
+    try:
+        with client.stream(
+            "GET", url, params=params,
+            headers={"User-Agent": user_agent}, follow_redirects=False, timeout=timeout,
+        ) as response:
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_bytes(chunk_size=16384):
+                if monotonic() >= deadline or len(body) + len(chunk) > 256 * 1024:
+                    raise TimeoutError("Public search response exceeded its budget")
+                body.extend(chunk)
+        return json.loads(body)
+    except (httpx.HTTPError, ValueError) as error:
+        raise TimeoutError("Public search unavailable") from error
+
+
+class ScholarlyDiscovery:
+    """Search publisher-deposited Crossref metadata and return DOI links."""
+
+    def __init__(self, client: httpx.Client, user_agent: str):
+        self.client = client
+        self.user_agent = user_agent
+
+    def __call__(self, query, *, search_url, account, deadline):
+        if search_url is not None or account is not None:
+            return ()
+        doi_match = re.search(r"\b10\.\d{4,9}/[\w.();+:/-]+", query, re.I)
+        if doi_match:
+            identifier = quote(doi_match[0].rstrip("."), safe="/")
+            payload = public_json(self.client, f"https://api.crossref.org/works/{identifier}",
+                                  {}, self.user_agent, deadline)
+            rows = [payload.get("message", {})]
+        else:
+            title_query = re.sub(r"\s+(paper|article|study)$", "", query, flags=re.I)
+            payload = public_json(self.client, "https://api.crossref.org/works", {
+                "query.title": title_query[:500], "rows": 8,
+                "select": "DOI,title,container-title,published",
+            }, self.user_agent, deadline)
+            rows = payload.get("message", {}).get("items", [])
+        candidates = []
+        for row in rows[:12]:
+            if not isinstance(row, dict):
+                continue
+            doi = row.get("DOI", "")
+            titles = row.get("title") or []
+            if not isinstance(doi, str) or not doi.startswith("10.") or not titles:
+                continue
+            try:
+                parts = row["published"]["date-parts"][0]
+                published = date(*parts) if len(parts) == 3 else None
+            except (IndexError, KeyError, ValueError, TypeError):
+                published = None
+            context = row.get("container-title") or []
+            abstract = row.get("abstract") or ""
+            candidates.append(Candidate(
+                "https://doi.org/" + quote(doi, safe="/"), titles[0],
+                unescape(re.sub(r"<[^>]*>", " ", abstract)) if isinstance(abstract, str) else "",
+                (doi, *context[:2]), published, source_kind="scholarly",
+            ))
+        return candidates
+
+
+class RepositoryDiscovery:
+    """Discover original software repositories using the documented GitHub API."""
+
+    def __init__(self, client: httpx.Client, user_agent: str):
+        self.client = client
+        self.user_agent = user_agent
+
+    def __call__(self, query, *, search_url, account, deadline):
+        if search_url is not None or account is not None:
+            return ()
+        terms = re.findall(r"[\w.-]+", query.casefold())
+        guides = {"release", "releases", "notes", "repository", "github", "library",
+                  "package", "version", "latest", "official", "documentation", "docs",
+                  "of", "the", "in", "where", "is", "find", "for", "what", "stable"}
+        terms = [term for term in terms if term not in guides and not re.match(r"^v?\d", term)]
+        if not terms:
+            return ()
+        payload = public_json(self.client, "https://api.github.com/search/repositories", {
+            "q": " ".join(terms[:5]) + " in:name,description fork:false", "per_page": 8,
+        }, self.user_agent, deadline)
+        candidates = []
+        for row in payload.get("items", [])[:8]:
+            if not isinstance(row, dict):
+                continue
+            url = normalize_url(row.get("html_url"))
+            if not url or not url.startswith("https://github.com/") or row.get("fork"):
+                continue
+            homepage = normalize_url(row.get("homepage"))
+            candidates.append(Candidate(url, row.get("full_name"), row.get("description") or "",
+                                        headings=(url.rsplit("/", 1)[-1],),
+                                        links=(homepage,) if homepage else (),
+                                        source_kind="repository", popularity=row.get("stargazers_count", 0)))
+        return candidates
+
+
+class PublicDiscovery:
+    """Search Wikipedia and, when relevant, one public specialist index."""
+
+    def __init__(self, general: Discovery, scholarly: Discovery, software: Discovery):
+        self.general = general
+        self.scholarly = scholarly
+        self.software = software
+
+    def __call__(self, query, *, search_url, account, deadline):
+        providers = [self.general]
+        if re.search(r"\b(doi|paper|study|proceedings|journal|author|research|published)\b|10\.\d{4,}/",
+                     query, re.I):
+            providers.append(self.scholarly)
+        elif re.search(r"\b(github|repository|package|library|versions?|releases?|docs|documentation)\b",
+                       query, re.I):
+            providers.append(self.software)
+        # At most two concurrent requests per query. Each provider enforces its
+        # own socket and response budgets even if its result arrives too late.
+        pool = ThreadPoolExecutor(max_workers=2)
+        futures = [pool.submit(provider, query, search_url=search_url, account=account,
+                               deadline=deadline) for provider in providers]
+        try:
+            done, _ = wait(futures, timeout=max(0, deadline - monotonic()))
+            rows = []
+            failures = 0
+            for future in futures:
+                if future not in done:
+                    failures += 1
+                    continue
+                try:
+                    rows.extend(future.result())
+                except (TimeoutError, OSError, ValueError, TypeError, AttributeError):
+                    failures += 1
+            if failures == len(futures):
+                raise TimeoutError("No public provider responded")
+            return rows
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
 
 class WikipediaDiscovery:
@@ -17,26 +160,15 @@ class WikipediaDiscovery:
         self.user_agent = user_agent
 
     def __call__(self, query, *, search_url, account, deadline):
-        timeout = min(4.0, deadline - monotonic())
-        if timeout <= 0 or search_url is not None or account is not None:
+        if search_url is not None or account is not None:
             return ()
         try:
-            with self.client.stream(
-                "GET", "https://en.wikipedia.org/w/api.php",
-                params={"action": "query", "list": "search", "srsearch": query,
-                        "srnamespace": 0, "srlimit": 20, "format": "json", "maxlag": 5},
-                headers={"User-Agent": self.user_agent},
-                follow_redirects=False, timeout=timeout,
-            ) as response:
-                response.raise_for_status()
-                body = bytearray()
-                for chunk in response.iter_bytes(chunk_size=16384):
-                    if monotonic() >= deadline or len(body) + len(chunk) > 256 * 1024:
-                        raise TimeoutError("Public search response exceeded its budget")
-                    body.extend(chunk)
-            payload = json.loads(body)
+            payload = public_json(self.client, "https://en.wikipedia.org/w/api.php",
+                                  {"action": "query", "list": "search", "srsearch": query[:1000],
+                                   "srnamespace": 0, "srlimit": 20, "format": "json", "maxlag": 5},
+                                  self.user_agent, deadline)
             rows = payload["query"]["search"]
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        except (KeyError, TypeError) as error:
             raise TimeoutError("Public search unavailable") from error
         if not isinstance(rows, list):
             return ()
