@@ -39,7 +39,7 @@ function resetWorkspace() {
   outlineWarnings.replaceChildren();
   clearPane(sources, "Search results will appear here.");
   clearPane(outline, "Select a source to inspect its sections.");
-  clearPane(evidence, "Open a section to read its evidence.");
+  clearPane(evidence, "Search to see the best matching passage.");
 }
 
 function httpUrl(value) {
@@ -127,7 +127,49 @@ function renderWarnings(target, warnings) {
   target.append(list);
 }
 
-function renderEvidence(slice, result) {
+const stopWords = new Set("a an and are as at be by did do does for from has how i in is it of on or that the to use used was were what when where which who with".split(" "));
+const processorTerms = /\b(?:processor|chipset|cpu|soc|system.on.chip|snapdragon|mediatek|helio|dimensity|exynos|unisoc)\b/i;
+
+function terms(text) {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+    .filter((term) => term.length > 1 && !stopWords.has(term)));
+}
+
+function bestPassage(query, source, slice, content) {
+  const asked = [...terms(query)];
+  const identifiers = asked.filter((word) => /\d/.test(word));
+  const wantsProcessor = processorTerms.test(query);
+  const context = terms([source.title, slice.title, content].join(" "));
+  const relevantIdentifiers = identifiers.every((word) => context.has(word));
+  const modelTerms = identifiers.filter((word) => /[a-z]/.test(word));
+  const years = identifiers.filter((word) => /^(?:19|20)\d{2}$/.test(word));
+  const headings = terms(source.title + " " + slice.title);
+  let best = { text: "", score: 0, strong: false };
+  for (const raw of content.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
+    const text = raw.trim();
+    if (!text || text.length > 950) continue;
+    const words = terms(text);
+    const overlap = asked.filter((word) => words.has(word)).length;
+    const aspect = wantsProcessor && processorTerms.test(text);
+    const score = overlap + (aspect ? 5 : 0)
+      + identifiers.filter((word) => words.has(word)).length * 3;
+    // Do not associate a model or year from an unrelated section of the page.
+    const scoped = [...modelTerms, ...years].every((word) => headings.has(word) || words.has(word));
+    const strong = relevantIdentifiers && scoped && (!wantsProcessor || aspect) && score > 0;
+    if ((strong && !best.strong) || (strong === best.strong && score > best.score)) {
+      best = { text, score, strong };
+    }
+  }
+  return best;
+}
+
+function markSelection(container, index) {
+  for (const [position, button] of [...container.children].entries()) {
+    button.setAttribute("aria-pressed", String(position === index));
+  }
+}
+
+function renderEvidence(slice, result, passage = bestPassage(activeQuery, selectedSource, slice, result.content || "")) {
   const title = node("h3", slice.title);
   const content = node("pre", result.content || "This section contains no readable text.", "evidence-text");
   const warnings = node("div", "", "warnings");
@@ -162,7 +204,18 @@ function renderEvidence(slice, result) {
     list.append(node("dt", key), detail);
   }
   details.append(list);
-  evidence.replaceChildren(title, content, warnings, details);
+  if (!activeQuery) {
+    evidence.replaceChildren(title, content, warnings, details);
+    return;
+  }
+  const summary = node("p", passage.strong ? "Matching passage" : "Related passage. The requested details could not be confirmed.");
+  const excerpt = node("blockquote", "", "evidence-match");
+  if (passage.text) excerpt.append(node(passage.strong ? "mark" : "span", passage.text));
+  const full = node("details", "", "evidence-full");
+  full.append(node("summary", "Read full evidence"), content);
+  evidence.replaceChildren(title, summary);
+  if (passage.text) evidence.append(excerpt);
+  evidence.append(warnings, full, details);
 }
 
 function openSlice(slice) {
@@ -182,6 +235,43 @@ function openSlice(slice) {
 function inspectSource(source) {
   run("Inspecting source…", (signal) => inspect(source, signal),
     () => clearPane(outline, "The source could not be inspected."));
+}
+
+async function findBestEvidence(results, signal) {
+  clearPane(evidence, "Reading the top sources for a matching passage…");
+  const settings = activeSettings;
+  const query = activeQuery;
+  const candidates = await Promise.allSettled(results.slice(0, 3).map(async (source, sourceIndex) => {
+    const fields = { url: source.url, query, ...accountFor(source.url, settings) };
+    const inspected = await api("/inspect", fields, signal);
+    const entries = await Promise.allSettled(inspected.outline.slice(0, 2).map(async (slice, sliceIndex) => {
+      const result = await api("/open", { ...fields, slice_id: slice.slice_id }, signal);
+      if (!result.content?.trim()) return null;
+      const passage = bestPassage(query, source, slice, result.content);
+      return { source, sourceIndex, inspected, slice, sliceIndex, result, passage };
+    }));
+    return entries.filter((entry) => entry.status === "fulfilled" && entry.value)
+      .map((entry) => entry.value);
+  }));
+  if (signal.aborted) return;
+  const ranked = candidates.filter((entry) => entry.status === "fulfilled")
+    .flatMap((entry) => entry.value)
+    .sort((a, b) => Number(b.passage.strong) - Number(a.passage.strong) ||
+      b.passage.score - a.passage.score || a.sourceIndex - b.sourceIndex || a.sliceIndex - b.sliceIndex);
+  const best = ranked[0];
+  if (!best) {
+    clearPane(evidence, "No readable evidence was returned by the top sources.");
+    message("Select a source below to inspect it manually.");
+    return;
+  }
+  selectedSource = best.source;
+  markSelection(sources, best.sourceIndex);
+  renderWarnings(outlineWarnings, best.inspected.warnings);
+  renderRows(outline, best.inspected.outline, (item) => [item.title, item.kind], openSlice);
+  markSelection(outline, best.sliceIndex);
+  renderEvidence(best.slice, best.result, best.passage);
+  message(best.passage.strong ? "Best matching evidence opened." :
+    "The best available passage is shown. Check the sources below for more detail.");
 }
 
 async function inspect(source, signal) {
@@ -231,7 +321,7 @@ byId("search-form").addEventListener("submit", (event) => {
     sourceCount.textContent = count + (count === 1 ? " result" : " results");
     renderRows(sources, result.results, (item) => [item.title, item.url],
       inspectSource);
-    message("Select a source to inspect its outline.");
+    await findBestEvidence(result.results, signal);
   });
 });
 

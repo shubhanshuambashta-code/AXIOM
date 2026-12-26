@@ -44,4 +44,5 @@
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
 
+- [x] Show and highlight matching evidence before the source list and outline
 - [x] Add a local browser workspace for source search, direct inspection, and evidence review
