@@ -29,7 +29,7 @@ The demo binds to localhost and serves `/find`. For integrated use, register its
 
 BM25 ranks candidate descriptions, titles and headings. Bounded adjustments favor matching titles, identifiers and software versions. Publication dates can inform recency and historical ranking when supplied. The outward `trust` value is an uncalibrated neutral 0.5, and `role` is accepted but unused in P0.
 
-Public discovery uses the free MediaWiki Action API, with Crossref for scholarly questions and GitHub repository search for software questions. These indexes do not cover the full web, including many government and financial sources. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
+Public discovery uses the free MediaWiki Action API, plus Crossref for scholarly queries, GitHub for software repositories, PyPI for explicitly named Python releases, and the Federal Register for US rulemaking. Coverage for sources outside these indexes remains limited, including original corporate filings and many datasets. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
 
 ## Optional semantic and link retrieval
 
@@ -42,3 +42,5 @@ To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache
 ## Results and remaining integration
 
 See the [P0 evaluation](docs/p0_results.md) and [P1 evaluation](docs/p1_results.md) for local ranking and live discovery measurements. Official smoke and practice verification depend on an integrated server with `/inspect` and `/open`, plus a verified adapter for generated test sites. Follow the [current benchmark guide](https://hack.produck.dev/flame/benchmark) and [published runner](https://hack.produck.dev/flame/run-benchmark.sh) for those checks.
+
+The [authorized site check](docs/member1_integration.md#authorized-site-check) exercises the same protected slice with and without the request's account. See the [integration audit](docs/integration_audit.md) for the expanded live discovery results.

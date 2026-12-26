@@ -14,7 +14,17 @@ The published contract specifies the optional search URL. The generated search i
 
 `create_find_blueprint(discovery, semantic=ranker, follow_link=fetch_candidate)` accepts independently optional features. Supply a `SemanticRanker` only after constructing a local encoder. Account-scoped content bypasses the shared embedding cache.
 
-`FollowLink(url, *, search_url, account, deadline)` returns a `Candidate` or `None`. The fetcher determines whether the supplied URL is permitted, handles redirects and access scope, and may raise `DiscoveryBlocked` to skip a link. The ranking path uses at most four requests and two hops per query. Return relevant links in priority order. The Flask integration test verifies dispatch through both callbacks, including the original test-site URL.
+`FollowLink(url, *, search_url, account, deadline)` returns a `Candidate` or `None`. The fetcher determines whether the supplied URL is permitted, handles redirects and access scope, and may raise `DiscoveryBlocked` to skip a link. The ranking path uses at most four requests and two hops per query. When an account is present, Member 1 dispatches link callbacks only for the search URL's origin. The fetcher must verify the scope before sending credentials on every request and redirect. The Flask integration test verifies dispatch through both callbacks, including the original test-site URL.
+
+## Authorized site check
+
+Ask the benchmark operator or authorized team member for a single generated test-site request, an expected source URL and a short text marker from an account-protected slice. Put these in a workspace file under the ignored `secrets/` directory. The sample is a JSON object with `find` containing the unchanged official request including its `account`, `expected_url` containing the expected protected page, and `expected_text` containing the protected marker. Provide `slice_title` when the target is outside the first slice.
+
+```powershell
+.\.venv\Scripts\python.exe -m axiom.verify_site --fixture secrets/authorized-site.json --port 8787
+```
+
+The probe sends only to the loopback server. It checks discovery of the expected same-origin source, inspects the page using the supplied account, and opens the same slice with and without the account. It prints timings, result count, rank and pass status. The test suite also simulates a protected slice appearing without the account and checks that the probe fails.
 
 ## Official local smoke check
 
