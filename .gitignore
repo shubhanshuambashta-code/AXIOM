@@ -7,3 +7,11 @@ __pycache__/
 evaluation-results/
 *.sqlite*
 .cache/
+secrets/
+credentials/
+credentials.json
+secrets.json
+*.pem
+*.key
+*.pfx
+*.p12
