@@ -47,9 +47,10 @@ class AxiomConfig:
     max_response_bytes: int = 5 * 1024 * 1024
     max_redirects: int = 5
     allow_loopback: bool = False
+    # Compatibility fields. Live fetches always validate DNS and shared
+    # snapshots always stay in memory.
     skip_dns_check: bool = False
-
-    cache_path: str = ".cache/axiom_cache.sqlite"
+    cache_path: str = ":memory:"
     cache_ttl_seconds: int = 300
     benchmark_run_id: str = "default"
 
@@ -87,9 +88,6 @@ class AxiomConfig:
             max_response_bytes=_env_int("AXIOM_MAX_RESPONSE_BYTES", 5 * 1024 * 1024, minimum=65536),
             max_redirects=_env_int("AXIOM_MAX_REDIRECTS", 5, minimum=0),
             allow_loopback=_env_bool("AXIOM_ALLOW_LOOPBACK", False),
-            skip_dns_check=_env_bool("AXIOM_SKIP_DNS_CHECK", False),
-            cache_path=os.getenv("AXIOM_CACHE_PATH", ".cache/axiom_cache.sqlite").strip()
-            or ".cache/axiom_cache.sqlite",
             cache_ttl_seconds=_env_int("AXIOM_CACHE_TTL", 300, minimum=0),
             benchmark_run_id=os.getenv("AXIOM_RUN_ID", "default").strip() or "default",
             default_open_token_budget=_env_int("AXIOM_OPEN_TOKEN_BUDGET", 2000, minimum=128),

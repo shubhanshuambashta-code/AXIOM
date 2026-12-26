@@ -43,9 +43,10 @@ class SnapshotCache:
     authenticated content can never leak across accounts or stale benchmark runs.
     """
 
-    def __init__(self, path: str = ".cache/axiom_cache.sqlite", *, ttl_seconds: int = 300):
+    def __init__(self, path: str = ":memory:", *, ttl_seconds: int = 300, max_snapshots: int = 48):
         self.path = path
         self.ttl_seconds = ttl_seconds
+        self.max_snapshots = max(1, max_snapshots)
         self._lock = threading.Lock()
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -55,6 +56,8 @@ class SnapshotCache:
 
     def _init_schema(self) -> None:
         with self._lock:
+            if self.path == ":memory:":
+                self._conn.execute("PRAGMA temp_store=MEMORY;")
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute(
                 """
@@ -183,6 +186,14 @@ class SnapshotCache:
                     json.dumps(document_json, ensure_ascii=False),
                     json.dumps(warnings, ensure_ascii=False),
                 ),
+            )
+            self._conn.execute(
+                """DELETE FROM snapshots
+                   WHERE rowid IN (
+                       SELECT rowid FROM snapshots ORDER BY fetched_at DESC, rowid DESC
+                       LIMIT -1 OFFSET ?
+                   )""",
+                (self.max_snapshots,),
             )
             self._conn.commit()
         return CachedSnapshot(

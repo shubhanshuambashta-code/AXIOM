@@ -4,13 +4,12 @@ from time import monotonic
 
 from flask import Blueprint, current_app, request
 
-from axiom.api.schemas import SchemaError, error_response, parse_open_request
+from axiom.api.schemas import SchemaError, error_response, parse_open_request, public_warnings
 from axiom.browser.http_fetcher import FetchBlockedError, FetchNotFoundError
 from axiom.config import AxiomConfig
 from axiom.extraction.evidence_extractor import extract_evidence
 from axiom.extraction.provenance import build_passport
 from axiom.intelligence.injection_guard import screen_content
-from axiom.intelligence.token_budget import apply_token_budget
 from axiom.service import WebPipeline
 
 
@@ -32,12 +31,12 @@ def create_open_blueprint(pipeline: WebPipeline, config: AxiomConfig) -> Bluepri
                 deadline=deadline,
             )
         except FetchBlockedError as exc:
-            return error_response(exc.code, str(exc), exc.status)
+            return error_response(exc.code, "Could not fetch the requested source.", exc.status)
         except FetchNotFoundError:
             return error_response("not_found", "Requested source was not found.", 404)
         except (TimeoutError, OSError):
             current_app.logger.info("Open fetch timed out or failed")
-            return error_response("timeout", "Could not retrieve the requested source in time.", 504)
+            return error_response("internal", "Could not retrieve the requested source in time.", 504)
         except Exception:
             current_app.logger.error("Open pipeline failed")
             return error_response("internal", "Internal error opening slice.", 500)
@@ -78,7 +77,7 @@ def create_open_blueprint(pipeline: WebPipeline, config: AxiomConfig) -> Bluepri
             "kind": target_slice.kind,
             "content": content,
             "date": snapshot.published_date,
-            "warnings": warnings,
+            "warnings": public_warnings(warnings),
         }
 
         if config.enable_provenance:
@@ -98,14 +97,21 @@ def create_open_blueprint(pipeline: WebPipeline, config: AxiomConfig) -> Bluepri
         # Guarantee strict UTF-8 byte ceiling (262,144 bytes per official runner).
         encoded_len = len(current_app.json.dumps(payload).encode("utf-8")) + 1
         if encoded_len > config.max_open_bytes:
-            safe_tokens = max(256, (config.max_open_bytes - 4096) // 6)
-            trimmed, _ = apply_token_budget(content, safe_tokens, query=req.query)
-            payload["content"] = trimmed
-            if not any(w.get("code") == "truncated" for w in payload["warnings"]):
-                payload["warnings"].append({
-                    "code": "truncated",
-                    "message": "Evidence trimmed to fit response byte budget.",
-                })
+            payload["warnings"] = public_warnings([*warnings, {"code": "truncated"}])
+            payload["content"] = ""
+            if len(current_app.json.dumps(payload).encode("utf-8")) + 1 > config.max_open_bytes:
+                return error_response("internal", "Could not fit the response within its byte budget.", 500)
+            # Check the actual serialized prefix. A code point can occupy
+            # several bytes or JSON escape characters.
+            low, high = 0, len(content)
+            while low < high:
+                mid = (low + high + 1) // 2
+                payload["content"] = content[:mid]
+                if len(current_app.json.dumps(payload).encode("utf-8")) + 1 <= config.max_open_bytes:
+                    low = mid
+                else:
+                    high = mid - 1
+            payload["content"] = content[:low]
 
         return payload
 

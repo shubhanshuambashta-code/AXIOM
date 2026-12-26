@@ -1,13 +1,14 @@
 """HTTP-first adaptive fetcher that escalates to Playwright for JS shells."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 import re
 from time import monotonic
 
 from bs4 import BeautifulSoup
 
 from axiom.browser.http_fetcher import FetchResult, SafeHttpFetcher
-from axiom.browser.playwright_fetcher import PlaywrightFetcher, PlaywrightUnavailableError
+from axiom.browser.playwright_fetcher import PlaywrightFetcher
 
 _SPA_MOUNT_IDS = frozenset({"root", "app", "__next", "__nuxt", "svelte", "ember-application"})
 _LOADING_PATTERN = re.compile(
@@ -98,7 +99,10 @@ class AdaptiveFetcher:
             url, account=account, deadline=end, auth_scope_url=auth_scope_url
         )
         should_render, reason = (True, "forced") if force_js else needs_js_rendering(result)
-        if not should_render or not self.enable_playwright or self.playwright_fetcher is None:
+        if should_render and account is not None:
+            return replace(result, warnings=(*result.warnings, {"code": "js_render_unavailable"}))
+        if (not should_render or account is not None or not self.enable_playwright
+                or self.playwright_fetcher is None):
             return result
         if monotonic() + 1.0 >= end:
             return result
@@ -126,7 +130,7 @@ class AdaptiveFetcher:
                 login_required=rendered.login_required or result.login_required,
                 warnings=tuple(extra_warnings),
             )
-        except (PlaywrightUnavailableError, TimeoutError, Exception):
+        except Exception:
             fallback_warnings = (
                 *result.warnings,
                 {
