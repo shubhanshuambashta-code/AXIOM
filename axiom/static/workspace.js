@@ -58,10 +58,10 @@ function httpUrl(value) {
 function readSettings() {
   const search = byId("site-url").value.trim();
   const account = {
-    username: byId("username").value,
-    password: byId("password").value,
-    login_url: byId("login-url").value.trim(),
-    cookie: byId("cookie").value.trim(),
+    username: byId("username")?.value || "",
+    password: byId("password")?.value || "",
+    login_url: byId("login-url")?.value.trim() || "",
+    cookie: byId("cookie")?.value.trim() || "",
   };
   const source = search ? httpUrl(search) : null;
   if (!Object.values(account).some(Boolean)) return { source };
@@ -411,7 +411,10 @@ byId("direct-form").addEventListener("submit", (event) => {
 
 byId("clear-settings").addEventListener("click", () => {
   operation?.abort();
-  for (const field of siteFields) byId(field).value = "";
+  for (const field of siteFields) {
+    const input = byId(field);
+    if (input) input.value = "";
+  }
   byId("direct-url").value = "";
   resetWorkspace();
   message("Site settings and evidence cleared.");

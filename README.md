@@ -56,6 +56,10 @@ Start AXIOM with `--provenance`, then open [Connect an AI client](http://127.0.0
 
 The client can call `axiom_research` for a single automatic lookup with evidence and citations, or `axiom_find`, `axiom_inspect`, and `axiom_open` for step-by-step retrieval. Keep the AXIOM web server running while the AI client uses those tools. MCP tools accept public URLs or authorized sources reachable without a login. Use the workspace for credentialed browsing.
 
+## Public workspace on Vercel
+
+Deploy the repository with the FastAPI preset and Python 3.12. The public workspace uses the same local API routes and exposes stateless Streamable HTTP MCP at `/mcp`. Select **Connect an AI client** for the deployed URL. The hosted configuration serves public pages and text-layer PDFs. Credentialed fetching, Chromium rendering, and OCR are available in the local setup.
+
 ## Authorized web extraction
 
 Supply an authorized HTML or JSON search index as `source.search_url` on `/find`. Pass the result URL to `/inspect`, then send the same URL and the returned `slice_id` to `/open`. Use the same account for protected sources. With `--provenance`, `/open` returns the final source URL, snapshot and slice IDs, section path, fetch time, render mode, and a SHA-256 hash. For PDFs the hash covers the exact bytes received. For pages it covers the captured HTML or rendered DOM. Snapshots are in memory and slice IDs can change after a source update or a refetch.

@@ -44,6 +44,7 @@
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
 
+- [x] Add a Vercel entry point for the public workspace and Streamable HTTP MCP
 - [x] Expose read-only retrieval tools to AI clients via local stdio MCP
 - [x] Build an automatic cited overview with expanded lookup when the first sources do not answer the question
 - [x] Add a local browser workspace for source search, direct inspection, and evidence review
