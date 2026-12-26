@@ -56,6 +56,6 @@ To compare local ranking modes, run `python -m axiom.evaluate --model-dir .cache
 
 ## Results and remaining integration
 
-The hardened integration passed 77 tests and the official runner in local check mode against the real `/find`, `/inspect`, and `/open` endpoints for a public SQLite query. Separate loopback checks verified synthetic authenticated discovery and anonymous JavaScript rendering. The implementation is ready for PR review. A real authorized generated-site sample and permission for official practice remain outstanding. See the [combined integration review](docs/member2_integration_review.md) and [benchmark guide](https://hack.produck.dev/flame/benchmark).
+The local hardening branch starts from the merged PR #1. It passed 80 tests and the official runner in local check mode against the real `/find`, `/inspect`, and `/open` endpoints for a public SQLite query. Separate loopback checks verified synthetic authenticated discovery and anonymous JavaScript rendering. The local follow-up is ready for review. A real authorized generated-site sample and permission for official practice remain outstanding. See the [combined integration review](docs/member2_integration_review.md) and [benchmark guide](https://hack.produck.dev/flame/benchmark).
 
 The [authorized site check](docs/member1_integration.md#authorized-site-check) exercises the same protected slice with and without the request's account. See the [integration audit](docs/integration_audit.md) for the expanded live discovery results.
