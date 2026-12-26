@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -53,6 +54,8 @@ def create_mcp(
     **server_settings,
 ) -> FastMCP:
     base_url = local_api_url(api_url)
+    server_settings.setdefault("log_level", "WARNING")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     server = FastMCP(
         "AXIOM",
         **server_settings,

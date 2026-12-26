@@ -17,6 +17,7 @@ from axiom.api.schemas import error_response
 from axiom.config import AxiomConfig
 from axiom.discovery import DiscoveryRouter
 from axiom.primary_sources import FederalRegisterDiscovery, PyPIDiscovery
+from axiom.product_sources import ManufacturerDiscovery
 from axiom.providers import PublicDiscovery, RepositoryDiscovery, ScholarlyDiscovery, WikipediaDiscovery
 from axiom.service import WebPipeline
 
@@ -45,6 +46,7 @@ def create_app(
             RepositoryDiscovery(http_client, cfg.user_agent),
             regulatory=FederalRegisterDiscovery(http_client, cfg.user_agent),
             packages=PyPIDiscovery(http_client, cfg.user_agent),
+            manufacturer=ManufacturerDiscovery(http_client, cfg.user_agent),
         )
         site_discovery = SafeSiteDiscovery(web) if cfg.enable_site_discovery else None
         discovery = DiscoveryRouter(public=public_discovery, site=site_discovery)

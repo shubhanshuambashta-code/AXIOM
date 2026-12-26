@@ -96,6 +96,9 @@ def rank(query: str, candidates: list[Candidate], *, max_age_days: int | None,
                 if len(bibliographic_title) >= 3 and tokenize(candidate.title) == bibliographic_title:
                     score += 8.0
                     explanation = "The original publication title matches the bibliographic query."
+            if candidate.source_kind == "manufacturer" and exact & document:
+                score += 4.0
+                explanation = "Exact model match in the manufacturer's public sitemap."
             if candidate.source_kind in {"federal_register", "pypi"}:
                 score += 3.0
             if candidate.source_kind == "repository" and REPOSITORY.search(query):
