@@ -5,7 +5,7 @@ import atexit
 from dataclasses import replace
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, render_template
 import httpx
 from werkzeug.exceptions import HTTPException
 
@@ -92,6 +92,10 @@ def create_app(
     )
     app.register_blueprint(create_inspect_blueprint(web, cfg))
     app.register_blueprint(create_open_blueprint(web, cfg))
+
+    @app.get("/")
+    def workspace():
+        return render_template("workspace.html")
 
     @app.get("/health")
     def health():

@@ -43,3 +43,5 @@
 - [ ] Confirm coverage on an authorized benchmark corpus, including any scanned PDFs or graphics without source text
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
+
+- [x] Add a local browser workspace for source search, direct inspection, and evidence review

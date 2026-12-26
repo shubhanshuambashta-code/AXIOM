@@ -20,6 +20,10 @@ If Python is absent from PATH, invoke your Python 3.12 executable by its full pa
 
 Pytest uses the dedicated, ignored `.cache/pytest` directory for temporary test files. Pytest recreates that directory on each run.
 
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787) to use the AXIOM workspace. Search for a topic, choose a source, and open a section. Use **Inspect a URL** to start from a known page or PDF. **Authorized site settings** accepts an authorized search endpoint and optional cookie or login details. The browser workspace does not save these inputs in browser storage. Use **Clear site settings** to remove them and clear displayed evidence.
+
+AXIOM is a self-hosted web application and an HTTP retrieval API. The browser workspace is a client of that API. AI agents or scripts can call the same three endpoints directly. Start the server with `--provenance` to view snapshot hashes, retrieval times, and rendering details in **Source details**.
+
 In a second terminal, use the shared app to discover a source, inspect its outline, and open a slice.
 
 ```powershell
