@@ -17,7 +17,7 @@ _PROCESSOR_QUERY = re.compile(r"\b(?:processor|chipset|cpu|soc|system.on.chip)\b
 _PROCESSOR_TERMS = frozenset({"processor", "chipset", "cpu", "soc", "snapdragon", "dimensity",
                               "mediatek", "helio", "exynos", "unisoc", "bionic"})
 _PROCESSOR_VALUE = re.compile(
-    r"\b(?:snapdragon|dimensity|helio|exynos|unisoc|bionic|mediatek|qualcomm)\b", re.I,
+    r"\b(?:snapdragon|dimensity|helio|exynos|unisoc|bionic|mediatek|qualcomm)\b|\b[am]\d{1,2}(?:\s+pro)?\s+chip\b", re.I,
 )
 _DATED_QUERY = re.compile(r"\b(?:19|20)\d{2}\b|\b(?:launch(?:ed)?|released|release date)\b", re.I)
 _DATE_VALUE = re.compile(

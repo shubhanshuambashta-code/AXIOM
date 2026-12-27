@@ -12,11 +12,12 @@ from axiom.providers import public_bytes
 
 _OPPO_MODEL = re.compile(r"\boppo\s+([a-z]{1,5}\d[a-z0-9]{0,10})\b", re.I)
 _OPPO_HOST = "www.oppo.com"
+_APPLE_IPHONE = re.compile(r"\biphone\s+(\d{1,2}[a-z]?(?:\s+(?:pro\s+max|pro|plus|mini))?)\b", re.I)
 _SITEMAP_NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 
 
 class ManufacturerDiscovery:
-    """Look up OPPO model identifiers using its English-language public sitemaps."""
+    """Look up OPPO and iPhone model identifiers in official public sitemaps."""
 
     def __init__(self, client: httpx.Client, user_agent: str):
         self.client = client
@@ -24,12 +25,15 @@ class ManufacturerDiscovery:
 
     @staticmethod
     def matches(query: str) -> bool:
-        return _OPPO_MODEL.search(query) is not None
+        return bool(_OPPO_MODEL.search(query) or _APPLE_IPHONE.search(query))
 
     def __call__(self, query, *, search_url, account, deadline):
-        match = _OPPO_MODEL.search(query)
-        if not match or search_url is not None or account is not None:
+        if search_url is not None or account is not None:
             return ()
+        match = _OPPO_MODEL.search(query)
+        if not match:
+            apple = _APPLE_IPHONE.search(query)
+            return self._apple_specs(apple[1], deadline) if apple else ()
         model = match[1].lower()
         model_token = re.compile(rf"(?<![a-z0-9]){re.escape(model)}(?![a-z0-9])")
         rows = []
@@ -39,18 +43,11 @@ class ManufacturerDiscovery:
             if monotonic() >= end:
                 break
             try:
-                xml = public_bytes(self.client, f"https://{_OPPO_HOST}/{region}/sitemap.xml",
-                                   {}, self.user_agent, end)
-                root = etree.fromstring(xml, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+                urls = self._sitemap(f"https://{_OPPO_HOST}/{region}/sitemap.xml", end)
             except (TimeoutError, etree.XMLSyntaxError):
                 continue
-            for raw in root.iterfind(f"{_SITEMAP_NS}url/{_SITEMAP_NS}loc"):
-                url = normalize_url(raw.text or "")
-                if not url:
-                    continue
+            for url in urls:
                 parts = urlsplit(url)
-                if parts.scheme != "https" or parts.netloc != _OPPO_HOST or parts.query:
-                    continue
                 path = parts.path.lower().strip("/")
                 if not path.startswith(f"{region}/") or not model_token.search(path):
                     continue
@@ -74,3 +71,29 @@ class ManufacturerDiscovery:
                     source_kind="manufacturer",
                 )))
         return [item for _, item in sorted(rows, key=lambda entry: entry[0])]
+
+
+    def _apple_specs(self, model: str, deadline: float) -> tuple[Candidate, ...]:
+        slug = "iphone-" + "-".join(model.lower().split())
+        specs_path = f"/{slug}/specs"
+        try:
+            urls = self._sitemap("https://www.apple.com/sitemap.xml", min(deadline, monotonic() + 5))
+        except (TimeoutError, etree.XMLSyntaxError):
+            return ()
+        for url in urls:
+            if urlsplit(url).path.rstrip("/").lower() == specs_path:
+                return (Candidate(url, f"Apple iPhone {model} specifications",
+                                  "Official manufacturer product information.", source_kind="manufacturer"),)
+        return ()
+
+    def _sitemap(self, endpoint: str, deadline: float) -> tuple[str, ...]:
+        data = public_bytes(self.client, endpoint, {}, self.user_agent, deadline)
+        root = etree.fromstring(data, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+        host = urlsplit(endpoint).netloc
+        urls = []
+        for loc in root.iterfind(f"{_SITEMAP_NS}url/{_SITEMAP_NS}loc"):
+            if url := normalize_url(loc.text or ""):
+                parts = urlsplit(url)
+                if parts.scheme == "https" and parts.netloc == host and not parts.query:
+                    urls.append(url)
+        return tuple(urls)

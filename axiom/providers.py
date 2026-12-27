@@ -15,14 +15,15 @@ from axiom.discovery import Candidate, Discovery, normalize_url
 
 
 def public_bytes(client, url, params, user_agent, deadline, *,
-                max_bytes=256 * 1024, empty_on_not_found=False):
+                max_bytes=256 * 1024, empty_on_not_found=False, extra_headers=None):
     timeout = min(6.0, deadline - monotonic())
     if timeout <= 0:
         raise TimeoutError("Public search deadline elapsed")
     try:
         with client.stream(
             "GET", url, params=params,
-            headers={"User-Agent": user_agent}, follow_redirects=False, timeout=timeout,
+            headers={"User-Agent": user_agent, **(extra_headers or {})},
+            follow_redirects=False, timeout=timeout,
         ) as response:
             if empty_on_not_found and response.status_code == 404:
                 return b"{}"
@@ -125,6 +126,29 @@ class RepositoryDiscovery:
         return candidates
 
 
+class WebDiscovery:
+    """Optional broader discovery through Brave's documented search API."""
+
+    def __init__(self, client: httpx.Client, user_agent: str, key: str):
+        self.client = client
+        self.user_agent = user_agent
+        self._key = key
+
+    def __call__(self, query, *, search_url, account, deadline):
+        if search_url is not None or account is not None:
+            return ()
+        data = public_json(
+            self.client, "https://api.search.brave.com/res/v1/web/search",
+            {"q": query[:400], "count": 8, "text_decorations": "false", "result_filter": "web"},
+            self.user_agent, deadline, extra_headers={"X-Subscription-Token": self._key},
+        )
+        candidates = []
+        for row in data.get("web", {}).get("results", [])[:8]:
+            if isinstance(row, dict) and (url := normalize_url(row.get("url"))):
+                candidates.append(Candidate(url, row.get("title", ""), row.get("description", "")))
+        return candidates
+
+
 class ManufacturerIndex(Discovery, Protocol):
     def matches(self, query: str) -> bool: ...
 
@@ -134,18 +158,21 @@ class PublicDiscovery:
 
     def __init__(self, general: Discovery, scholarly: Discovery, software: Discovery, *,
                  regulatory: Discovery | None = None, packages: Discovery | None = None,
-                 manufacturer: ManufacturerIndex | None = None):
+                 manufacturer: ManufacturerIndex | None = None, web: Discovery | None = None):
         self.general = general
         self.scholarly = scholarly
         self.software = software
         self.regulatory = regulatory
         self.packages = packages
         self.manufacturer = manufacturer
+        self.web = web
 
     def __call__(self, query, *, search_url, account, deadline):
         from axiom.primary_sources import PACKAGE, REGULATORY_QUERY
 
         providers = [self.general]
+        if self.web:
+            providers.append(self.web)
         if self.manufacturer and self.manufacturer.matches(query):
             providers.insert(0, self.manufacturer)
         if self.regulatory and REGULATORY_QUERY.search(query):
@@ -158,7 +185,7 @@ class PublicDiscovery:
         elif re.search(r"\b(github|repository|package|library|versions?|releases?|docs|documentation)\b",
                        query, re.I):
             providers.append(self.software)
-        # At most three providers per query. Each provider enforces its
+        # At most four providers per public query. Each provider enforces its
         # own socket and response budgets even if its result arrives too late.
         pool = ThreadPoolExecutor(max_workers=len(providers))
         futures = [pool.submit(provider, query, search_url=search_url, account=account,

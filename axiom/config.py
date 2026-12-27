@@ -1,6 +1,6 @@
 """Configuration and feature flags for the integrated AXIOM server."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
@@ -72,6 +72,7 @@ class AxiomConfig:
     enable_site_discovery: bool = True
     enable_multihop: bool = True
     model_dir: Path | None = None
+    brave_search_key: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls) -> "AxiomConfig":
@@ -104,4 +105,5 @@ class AxiomConfig:
             enable_site_discovery=_env_bool("AXIOM_ENABLE_SITE_DISCOVERY", True),
             enable_multihop=_env_bool("AXIOM_ENABLE_MULTIHOP", True),
             model_dir=Path(model_raw) if model_raw else None,
+            brave_search_key=os.getenv("AXIOM_BRAVE_SEARCH_API_KEY", "").strip(),
         )
