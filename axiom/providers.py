@@ -149,7 +149,7 @@ class WebDiscovery:
         return candidates
 
 
-class ManufacturerIndex(Discovery, Protocol):
+class ScopedIndex(Discovery, Protocol):
     def matches(self, query: str) -> bool: ...
 
 
@@ -158,7 +158,8 @@ class PublicDiscovery:
 
     def __init__(self, general: Discovery, scholarly: Discovery, software: Discovery, *,
                  regulatory: Discovery | None = None, packages: Discovery | None = None,
-                 manufacturer: ManufacturerIndex | None = None, web: Discovery | None = None):
+                 manufacturer: ScopedIndex | None = None, web: Discovery | None = None,
+                 documentation: ScopedIndex | None = None):
         self.general = general
         self.scholarly = scholarly
         self.software = software
@@ -166,6 +167,7 @@ class PublicDiscovery:
         self.packages = packages
         self.manufacturer = manufacturer
         self.web = web
+        self.documentation = documentation
 
     def __call__(self, query, *, search_url, account, deadline):
         from axiom.primary_sources import PACKAGE, REGULATORY_QUERY
@@ -173,6 +175,8 @@ class PublicDiscovery:
         providers = [self.general]
         if self.web:
             providers.append(self.web)
+        if self.documentation and self.documentation.matches(query):
+            providers.insert(0, self.documentation)
         if self.manufacturer and self.manufacturer.matches(query):
             providers.insert(0, self.manufacturer)
         if self.regulatory and REGULATORY_QUERY.search(query):
@@ -185,7 +189,7 @@ class PublicDiscovery:
         elif re.search(r"\b(github|repository|package|library|versions?|releases?|docs|documentation)\b",
                        query, re.I):
             providers.append(self.software)
-        # At most four providers per public query. Each provider enforces its
+        # Providers run concurrently. Each has its own socket and response budgets. Each provider enforces its
         # own socket and response budgets even if its result arrives too late.
         pool = ThreadPoolExecutor(max_workers=len(providers))
         futures = [pool.submit(provider, query, search_url=search_url, account=account,
