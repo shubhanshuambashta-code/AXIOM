@@ -54,7 +54,7 @@ Feature flags can be toggled via CLI flags (`--no-playwright`, `--no-cache`, `--
 
 Start AXIOM with `--provenance`, then open [Connect an AI client](http://127.0.0.1:8787/connect-ai). Install the optional adapter using `python -m pip install -r requirements-mcp.txt` in the AXIOM environment. Configure a local stdio MCP server in your AI client using the absolute path to the environment's Python executable and the absolute path to `axiom_mcp.py` as its first argument. For another local port, append `--api-url http://127.0.0.1:<port>`.
 
-The client can call `axiom_research` for a single automatic lookup with evidence and citations, or `axiom_find`, `axiom_inspect`, and `axiom_open` for step-by-step retrieval. Keep the AXIOM web server running while the AI client uses those tools. MCP tools accept public URLs or authorized sources reachable without a login. Use the workspace for credentialed browsing.
+The client can call `axiom_research` for one automatic lookup that sends up to two short verbatim quotes per source for a maximum of three sources, with a source URL, section title, and slice ID for verification, or `axiom_find`, `axiom_inspect`, and `axiom_open` for step-by-step retrieval. Keep the AXIOM web server running while the AI client uses those tools. MCP tools accept public URLs or authorized sources reachable without a login. Use the workspace for credentialed browsing.
 
 ## Public workspace on Vercel
 

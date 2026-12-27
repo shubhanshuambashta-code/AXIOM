@@ -473,18 +473,17 @@ def test_mcp_client_can_research_and_open_cited_evidence():
                             }
                             answer = await session.call_tool("axiom_research", {"query": "Inventory"})
                             assert not answer.isError
-                            structured = answer.structuredContent
-                            assert json.loads(answer.content[0].text) == structured
-                            [article] = structured["inspected"]
+                            assert answer.structuredContent is None
+                            [article] = json.loads(answer.content[0].text)["evidence"]
                             [excerpt] = article["passages"]
-                            assert article["source"]["url"] == url
-                            assert "47 pallets" in excerpt["content"]
-                            assert excerpt["provenance"]["source_url"] == url
+                            assert article["url"] == url
+                            assert set(excerpt) == {"section", "slice_id", "quote"}
+                            assert "47 pallets" in excerpt["quote"]
                             opened = await session.call_tool(
                                 "axiom_open", {"url": url, "slice_id": excerpt["slice_id"]},
                             )
                             assert not opened.isError
-                            assert opened.structuredContent["content"] == excerpt["content"]
+                            assert excerpt["quote"] in opened.structuredContent["content"]
 
                 asyncio.run(exercise())
         finally:

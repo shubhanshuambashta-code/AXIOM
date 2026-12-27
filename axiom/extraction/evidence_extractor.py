@@ -29,6 +29,16 @@ _DATE_VALUE = re.compile(
 _CODE_ASK_RE = re.compile(r"\b(?:code|example|snippet|syntax|api|signature|command|usage|install|import)\b", re.I)
 
 
+def evidence_topics(query: str, text: str) -> set[str]:
+    """Recognize the same hardware and date clues used in query-focused extraction."""
+    topics = set()
+    if _PROCESSOR_QUERY.search(query) and _PROCESSOR_VALUE.search(text):
+        topics.add("processor")
+    if _DATED_QUERY.search(query) and _DATE_VALUE.search(text):
+        topics.add("date")
+    return topics
+
+
 def _format_table_rows(headers: list[str], rows: list[list[str]]) -> str:
     if not headers and not rows:
         return ""

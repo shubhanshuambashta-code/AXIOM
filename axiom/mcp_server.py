@@ -14,6 +14,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from axiom.api.schemas import CONTRACT
+from axiom.extraction.compact_evidence import select_quotes
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
 Query = Annotated[str, Field(min_length=1, max_length=2000)]
@@ -111,9 +112,8 @@ def create_mcp(
     async def axiom_research(query: Query, search_url: SourceURL | None = None) -> CallToolResult:
         """Find sources and read the first two ranked sections of up to three ranked sources.
 
-        Returns source links, outlines, original passages, warnings, and optional provenance.
-        Use the passages to write a cited answer. Use axiom_inspect and axiom_open for
-        additional sources or sections when the initial evidence is insufficient.
+        Returns only short verbatim quotes with source URLs, section titles, and slice IDs.
+        Use axiom_inspect and axiom_open to check more context when needed.
         """
         async with client() as connection:
             found = await find(connection, query, search_url)
@@ -130,11 +130,24 @@ def create_mcp(
                     return {"section": section["title"], **opened}
 
                 passages = await collect([read_slice(section) for section in outline[:2]])
-                return {"source": source, "outline": outline,
-                        "warnings": inspected.get("warnings", []), "passages": passages}
+                quotes = select_quotes(query, passages)
+                citation_url = next((
+                    passage["provenance"]["source_url"] for passage in passages
+                    if passage.get("provenance", {}).get("source_url")
+                ), url)
+                result = {"url": citation_url, "passages": quotes}
+                if any(w.get("code") == "injection" for p in passages for w in p.get("warnings", [])):
+                    result["warning"] = "The source triggered AXIOM's injection screen."
+                return result
 
             inspected = await collect([read_source(source) for source in sources[:3]])
-            return tool_result({"query": query, "sources": sources, "inspected": inspected})
+            evidence = [source for source in inspected if source.get("passages")]
+            payload = {"evidence": evidence}
+            if not evidence:
+                payload["note"] = "The sources checked did not yield a matching passage."
+            return CallToolResult(content=[TextContent(
+                type="text", text=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            )])
 
     return server
 
