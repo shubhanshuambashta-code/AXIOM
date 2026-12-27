@@ -99,7 +99,7 @@ def rank(query: str, candidates: list[Candidate], *, max_age_days: int | None,
             if candidate.source_kind == "manufacturer" and exact & document:
                 score += 4.0
                 explanation = "Exact model match in the manufacturer's public sitemap."
-            if candidate.source_kind in {"federal_register", "pypi"}:
+            if candidate.source_kind in {"federal_register", "pypi", "official_docs"}:
                 score += 3.0
             if candidate.source_kind == "repository" and REPOSITORY.search(query):
                 score += 2.0

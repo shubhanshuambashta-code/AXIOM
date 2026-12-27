@@ -44,6 +44,7 @@
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
 
+- [x] Prefer official SQLite architecture evidence and parallelize follow-up retrieval
 - [x] Retry incomplete MCP research with a focused query and deeper evidence inspection
 - [x] Flag unverified model, variant, processor and year details and potential same-variant processor disagreement
 - [x] Add Apple iPhone primary sources and an opt-in broader public web index

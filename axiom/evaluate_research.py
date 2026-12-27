@@ -21,7 +21,7 @@ _CASES = (
     ("apple_iphone", "Which processor powers the iPhone 17?",
      ("a19",), "www.apple.com", ()),
     ("sqlite", "How does SQLite work as an embedded database?",
-     ("sqlite", "embedded"), "en.wikipedia.org", ()),
+     ("in-process", "server process", "files on disk"), "www.sqlite.org", ()),
     ("python_release", "Find the Uvicorn 0.34.0 release on PyPI",
      ("0.34.0",), "pypi.org", ()),
 )

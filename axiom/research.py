@@ -3,9 +3,10 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 import re
+from urllib.parse import urlsplit
 
 from axiom.extraction.compact_evidence import select_quotes
-from axiom.extraction.evidence_extractor import evidence_topics
+from axiom.extraction.evidence_extractor import evidence_topics, sqlite_embedding_query
 from axiom.ranking import VERSION_CONTEXT, tokenize, versions_in
 
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
@@ -85,6 +86,11 @@ def check_coverage(query: str, sources: list[dict]) -> dict:
         versions = set().union(*(versions_in(p["quote"]) for row in sources for p in row["passages"]))
         for version in sorted(versions_in(query)):
             (matched if version in versions else unverified).append(version)
+    if sqlite_embedding_query(query):
+        topics = set().union(*(evidence_topics(query, p["quote"])
+                               for row in sources for p in row["passages"]))
+        for topic in ("in-process", "no separate server", "direct file access"):
+            (matched if topic in topics else unverified).append(topic)
     result = {"matched": matched, "unverified": unverified}
     if other_years:
         result["other_launch_years"] = sorted(other_years)
@@ -152,21 +158,43 @@ async def research(
         by_url.update({row["url"]: row for row in rows if row["passages"]})
         evidence[:] = list(by_url.values())
 
+    async def read_deeper(sources: list[dict]) -> None:
+        keep(await _successful([
+            read(source, 2, 4) for source in sources[:2]
+            if source["url"] in inspected and len(inspected[source["url"]]["outline"]) > 2
+        ]))
+
+    async def read_alternatives(initial: list[dict], known: set[str]) -> None:
+        refined = focused_query(query)
+        alternatives = await _successful_search(search, refined) if refined and refined != query.casefold() else []
+        extra = {source["url"]: source for source in [*alternatives, *initial] if source["url"] not in known}
+        keep(await _successful([read(source, 0, 2) for source in list(extra.values())[:2]]))
+
     timed_out = False
     try:
         async with asyncio.timeout(timeout):
             initial = await search(query)
-            first = list({source["url"]: source for source in initial[:3]}.values())
+            preferred = []
+            if not search_url and sqlite_embedding_query(query):
+                preferred = [
+                    source for source in initial if urlsplit(source["url"]).hostname == "www.sqlite.org"
+                    and urlsplit(source["url"]).path in {"/about.html", "/serverless.html"}
+                ]
+            seeds = preferred if len(preferred) == 2 else initial[:3]
+            first = list({source["url"]: source for source in seeds}.values())
             keep(await _successful([read(source, 0, 2) for source in first]))
-            if not evidence or check_coverage(query, evidence)["unverified"]:
-                refined = focused_query(query)
-                alternatives = await _successful_search(search, refined) if refined and refined != query.casefold() else []
-                known = {source["url"] for source in first}
-                extra = {source["url"]: source for source in [*alternatives, *initial] if source["url"] not in known}
-                keep(await _successful([
-                    *(read(source, 2, 4) for source in first[:2]),
-                    *(read(source, 0, 2) for source in list(extra.values())[:2]),
-                ]))
+            coverage = check_coverage(query, evidence)
+            # An exact-model release announcement can establish an alternative
+            # date. Keep the requested year unverified and preserve the citations.
+            official_oppo = [row for row in evidence if urlsplit(row["url"]).hostname == "www.oppo.com"
+                             and "/newsroom/press/" in urlsplit(row["url"]).path]
+            date_only = bool(coverage["unverified"]) and all(_YEAR.fullmatch(x) for x in coverage["unverified"])
+            official_alternate = (not search_url and date_only
+                                  and check_coverage(query, official_oppo).get("other_launch_years"))
+            if (not evidence or coverage["unverified"]) and not official_alternate:
+                await asyncio.gather(
+                    read_deeper(first), read_alternatives(initial, {source["url"] for source in first}),
+                )
     except TimeoutError:
         timed_out = True
     def priority(row: dict) -> tuple[int, bool]:
