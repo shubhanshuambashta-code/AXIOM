@@ -41,7 +41,7 @@ def test_pypi_uses_explicit_version_and_first_upload_date():
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         provider = PyPIDiscovery(client, "fixture")
-        source, = provider("uvicorn 0.34.0 on PyPI", search_url=None, account=None, deadline=monotonic() + 4)
+        source, = provider("Find the Uvicorn 0.34.0 release on PyPI", search_url=None, account=None, deadline=monotonic() + 4)
     assert source.url == "https://pypi.org/project/uvicorn/0.34.0/"
     assert source.versions == ("0.34.0",)
     assert source.published_at == date(2025, 1, 1)
@@ -135,3 +135,46 @@ def test_manufacturer_lookup_ranks_official_sources_without_assuming_the_query_y
         assert all(item.published_at is None for item in ordered[:3])
         assert official(query, **{**kwargs, "account": {"cookie": "synthetic"}}) == ()
         assert len(requested) == 2
+
+
+def test_apple_sitemap_uses_exact_official_model_specifications():
+    from axiom.product_sources import ManufacturerDiscovery
+
+    base = "https://www.apple.com/iphone-17/specs/"
+    other = "https://www.apple.com/iphone-17e/specs/"
+    outside = "https://example.org/iphone-17/specs/"
+    xml = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(
+        f"<url><loc>{url}</loc></url>" for url in (other, outside, base)
+    ) + "</urlset>"
+
+    def respond(request):
+        assert str(request.url) == "https://www.apple.com/sitemap.xml"
+        return httpx.Response(200, text=xml)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        provider = ManufacturerDiscovery(client, "fixture")
+        candidates = provider("What chip is in the iPhone 17?", search_url=None,
+                              account=None, deadline=monotonic() + 3)
+    assert [item.url for item in candidates] == [base]
+
+
+def test_optional_web_search_key_stays_on_the_index_and_private_queries_are_skipped():
+    from axiom.providers import WebDiscovery
+
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        assert request.url.host == "api.search.brave.com"
+        assert request.headers["X-Subscription-Token"] == "synthetic-test-value"
+        return httpx.Response(200, json={"web": {"results": [
+            {"title": "Manufacturer page", "url": "https://example.org/spec", "description": "Official specs"},
+        ]}})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        provider = WebDiscovery(client, "fixture", "synthetic-test-value")
+        kwargs = dict(search_url=None, account=None, deadline=monotonic() + 4)
+        assert [item.url for item in provider("public specs", **kwargs)] == ["https://example.org/spec"]
+        assert provider("private", **{**kwargs, "search_url": "https://example.org/search"}) == ()
+        assert provider("private", **{**kwargs, "account": {"cookie": "synthetic"}}) == ()
+    assert len(requests) == 1

@@ -14,7 +14,7 @@ REGULATORY_QUERY = re.compile(
 VERSION_PATTERN = r"\d+(?:\.\d+){1,3}(?:rc\d+|b\d+|a\d+)?"
 PACKAGE = re.compile(
     r"\bPyPI\s+(?:package\s+)?([A-Za-z0-9][A-Za-z0-9_.-]*[A-Za-z0-9]|[A-Za-z0-9])"
-    rf"|\b([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\s+v?{VERSION_PATTERN})?\s+(?:on\s+PyPI|PyPI|Python package)\b", re.I
+    rf"|\b([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\s+v?{VERSION_PATTERN})?(?:\s+release)?\s+(?:on\s+PyPI|PyPI|Python package)\b", re.I
 )
 RELEASE_VERSION = re.compile(rf"\b(?:v(?:ersion)?\s*)?({VERSION_PATTERN})\b", re.I)
 
@@ -67,7 +67,7 @@ class PyPIDiscovery:
         match = PACKAGE.search(query)
         if search_url is not None or account is not None or not match:
             return ()
-        name = match[1] or match[2]
+        name = re.sub(r"[-_.]+", "-", (match[1] or match[2]).lower())
         version_match = RELEASE_VERSION.search(query)
         requested = version_match[1] if version_match else None
         prefix = f"https://pypi.org/pypi/{quote(name, safe='')}"

@@ -3,7 +3,7 @@
 import re
 
 from axiom.extraction.evidence_extractor import evidence_topics
-from axiom.ranking import tokenize
+from axiom.ranking import VERSION_CONTEXT, tokenize, versions_in
 
 _BOUNDARY = re.compile(r"\n+|(?<=[.!?])\s+(?=[A-Z0-9])")
 _MAX_QUOTE_CHARS = 420
@@ -11,6 +11,7 @@ _MAX_QUOTE_CHARS = 420
 
 def select_quotes(query: str, passages: list[dict]) -> list[dict]:
     asked = set(tokenize(query))
+    requested_versions = versions_in(query) if VERSION_CONTEXT.search(query) else set()
     ranked = []
     seen = set()
     for passage in passages:
@@ -22,6 +23,8 @@ def select_quotes(query: str, passages: list[dict]) -> list[dict]:
             words = set(tokenize(quote))
             overlap = asked & words
             topics = evidence_topics(query, quote)
+            if requested_versions and requested_versions & versions_in(quote):
+                topics.add("version")
             if not overlap and not topics:
                 continue
             seen.add(fingerprint)

@@ -60,6 +60,14 @@ The client can call `axiom_research` for one automatic lookup that sends up to t
 
 Deploy the repository with the FastAPI preset and Python 3.12. The public workspace uses the same local API routes and exposes stateless Streamable HTTP MCP at `/mcp`. Select **Connect an AI client** for the deployed URL. The hosted configuration serves public pages and text-layer PDFs. Credentialed fetching, Chromium rendering, and OCR are available in the local setup.
 
+## Research coverage and evaluation
+
+The MCP research tool opens the leading sources first. If it finds no usable evidence or cannot verify a recognized detail, it tries one focused search and checks deeper sections and additional sources. It examines up to five distinct source URLs within a 27-second research budget, and returns cited quotes from at most three. For supported product-query patterns the response distinguishes matching details, unverified details, different launch years, and potential processor disagreement for an explicitly labeled variant.
+
+For broader public search, optionally configure `AXIOM_BRAVE_SEARCH_API_KEY` in the local server environment. Public queries are sent to Brave only when configured. Leave it unset to use the existing provider set. Private site search stays on its existing adapter. Check the provider's usage and pricing before enabling it.
+
+Run `python -m axiom.evaluate_research` to check a fixed set of four public questions. The report includes expected fact markers, verbatim citation checks, request failures, elapsed time, and heuristic token estimates for opened text and the compact response. Use `--case` to rerun one case or `--api-url` to use an existing AXIOM server as the retrieval backend. The evaluator does not call an AI model, so these estimates are not billed token counts. Live upstream access and content can change between runs.
+
 ## Authorized web extraction
 
 Supply an authorized HTML or JSON search index as `source.search_url` on `/find`. Pass the result URL to `/inspect`, then send the same URL and the returned `slice_id` to `/open`. Use the same account for protected sources. With `--provenance`, `/open` returns the final source URL, snapshot and slice IDs, section path, fetch time, render mode, and a SHA-256 hash. For PDFs the hash covers the exact bytes received. For pages it covers the captured HTML or rendered DOM. Snapshots are in memory and slice IDs can change after a source update or a refetch.
@@ -76,7 +84,7 @@ With the OCR dependencies installed, set `AXIOM_ENABLE_CHART_OCR=1` to capture v
 
 BM25 ranks candidate descriptions, titles and headings. Bounded adjustments favor matching titles, identifiers and software versions. Publication dates can inform recency and historical ranking when supplied. The outward `trust` value is an uncalibrated neutral 0.5, and `role` is accepted but unused in P0.
 
-For OPPO model queries, AXIOM checks the manufacturer's public sitemaps for official specifications and launch announcements. It leaves the query's date to be verified against source evidence. Public discovery also uses the free MediaWiki Action API, plus Crossref for scholarly queries, GitHub for software repositories, PyPI for explicitly named Python releases, and the Federal Register for US rulemaking. Coverage for sources outside these indexes remains limited, including original corporate filings and many datasets. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
+For OPPO and Apple iPhone model queries, AXIOM checks the manufacturer's public sitemaps for official specifications. It also finds indexed OPPO launch announcements. It leaves the query's date to be verified against source evidence. Public discovery also uses the free MediaWiki Action API, plus Crossref for scholarly queries, GitHub for software repositories, PyPI for explicitly named Python releases, and the Federal Register for US rulemaking. Coverage for sources outside these indexes remains limited, including original corporate filings and many datasets. Requests with a benchmark search URL route to the shared site adapter. The demo returns `blocked` when that adapter is absent. Account data stays within the configured test-site adapter. The application has no telemetry exporter.
 
 ## Optional semantic and link retrieval
 

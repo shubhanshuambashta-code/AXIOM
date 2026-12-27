@@ -44,6 +44,10 @@
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
 
+- [x] Retry incomplete MCP research with a focused query and deeper evidence inspection
+- [x] Flag unverified model, variant, processor and year details and potential same-variant processor disagreement
+- [x] Add Apple iPhone primary sources and an opt-in broader public web index
+- [x] Add a fixed-question evaluator for factual markers, citation fidelity, size and latency
 - [x] Discover primary OPPO model specifications and launch announcements from official sitemaps
 - [x] Add a Vercel entry point for the public workspace and Streamable HTTP MCP
 - [x] Return compact, cited quotes through the default MCP research tool

@@ -18,7 +18,7 @@ from axiom.config import AxiomConfig
 from axiom.discovery import DiscoveryRouter
 from axiom.primary_sources import FederalRegisterDiscovery, PyPIDiscovery
 from axiom.product_sources import ManufacturerDiscovery
-from axiom.providers import PublicDiscovery, RepositoryDiscovery, ScholarlyDiscovery, WikipediaDiscovery
+from axiom.providers import PublicDiscovery, RepositoryDiscovery, ScholarlyDiscovery, WebDiscovery, WikipediaDiscovery
 from axiom.service import WebPipeline
 
 
@@ -47,6 +47,7 @@ def create_app(
             regulatory=FederalRegisterDiscovery(http_client, cfg.user_agent),
             packages=PyPIDiscovery(http_client, cfg.user_agent),
             manufacturer=ManufacturerDiscovery(http_client, cfg.user_agent),
+            web=WebDiscovery(http_client, cfg.user_agent, cfg.brave_search_key) if cfg.brave_search_key else None,
         )
         site_discovery = SafeSiteDiscovery(web) if cfg.enable_site_discovery else None
         discovery = DiscoveryRouter(public=public_discovery, site=site_discovery)

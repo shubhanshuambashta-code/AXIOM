@@ -1,10 +1,9 @@
 """Expose the local AXIOM evidence API as read-only MCP tools over stdio."""
 
 import argparse
-import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -14,7 +13,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from axiom.api.schemas import CONTRACT
-from axiom.extraction.compact_evidence import select_quotes
+from axiom.research import EvidenceUnavailable, research
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
 Query = Annotated[str, Field(min_length=1, max_length=2000)]
@@ -27,10 +26,6 @@ def tool_result(data: dict) -> CallToolResult:
         content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
         structuredContent=data,
     )
-
-
-class EvidenceUnavailable(Exception):
-    """An operation could not return evidence from the local engine."""
 
 
 def local_api_url(value: str) -> str:
@@ -110,60 +105,20 @@ def create_mcp(
 
     @server.tool(annotations=_READ_ONLY)
     async def axiom_research(query: Query, search_url: SourceURL | None = None) -> CallToolResult:
-        """Find sources and read the first two ranked sections of up to three ranked sources.
+        """Find cited quotes, search further if needed, and flag unverified details.
 
-        Returns only short verbatim quotes with source URLs, section titles, and slice IDs.
-        Use axiom_inspect and axiom_open to check more context when needed.
+        Includes source URLs, section titles, and slice IDs. Use axiom_open for more context.
         """
         async with client() as connection:
-            found = await find(connection, query, search_url)
-            sources = found.get("results", [])
+            async def call(route: str, **fields) -> dict:
+                return await post(connection, route, **fields)
 
-            async def read_source(source: dict) -> dict:
-                url = source["url"]
-                inspected = await post(connection, "/inspect", url=url, query=query)
-                outline = inspected.get("outline", [])
-
-                async def read_slice(section: dict) -> dict:
-                    opened = await post(connection, "/open", url=url, slice_id=section["slice_id"],
-                                        query=query, max_tokens=650)
-                    return {"section": section["title"], **opened}
-
-                passages = await collect([read_slice(section) for section in outline[:2]])
-                quotes = select_quotes(query, passages)
-                citation_url = next((
-                    passage["provenance"]["source_url"] for passage in passages
-                    if passage.get("provenance", {}).get("source_url")
-                ), url)
-                result = {"url": citation_url, "passages": quotes}
-                if any(w.get("code") == "injection" for p in passages for w in p.get("warnings", [])):
-                    result["warning"] = "The source triggered AXIOM's injection screen."
-                return result
-
-            inspected = await collect([read_source(source) for source in sources[:3]])
-            evidence = [source for source in inspected if source.get("passages")]
-            payload = {"evidence": evidence}
-            if not evidence:
-                payload["note"] = "The sources checked did not yield a matching passage."
+            payload = await research(query, search_url, call)
             return CallToolResult(content=[TextContent(
                 type="text", text=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             )])
 
     return server
-
-
-async def collect(tasks: list[Awaitable[dict]]) -> list[dict]:
-    """Keep successful evidence when an individual source or section is inaccessible."""
-    gathered = await asyncio.gather(*tasks, return_exceptions=True)
-    rows = []
-    for result in gathered:
-        if isinstance(result, EvidenceUnavailable):
-            rows.append({"error": str(result)})
-        elif isinstance(result, BaseException):
-            raise result
-        else:
-            rows.append(result)
-    return rows
 
 
 def main() -> None:
