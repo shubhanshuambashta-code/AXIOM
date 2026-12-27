@@ -13,7 +13,51 @@ _QUALIFIER_RE = re.compile(
     re.I,
 )
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`\"'])|\n+")
+_SQLITE_EMBEDDING = re.compile(
+    r"\b(?:embedded|in.process|serverless|inside|architecture|server process|how.+work[s]?)\b", re.I,
+)
+_EMBEDDING_CLUES = {
+    "in-process": re.compile(r"\bin.process library\b|\b(?:within|in) the same process\b", re.I),
+    "no separate server": re.compile(
+        r"\b(?:no|without (?:a |an )?|does not have (?:a )?|does not require (?:a )?)"
+        r"\s*(?:(?:separate|intermediary|database)\s+)?server(?:\s+process)?\b",
+        re.I,
+    ),
+    "direct file access": re.compile(
+        r"\b(?:reads? and writes?|access(?:es)?)\s+directly\b.*\b(?:files?|disk)\b",
+        re.I,
+    ),
+}
+
+
+def sqlite_embedding_query(query: str) -> bool:
+    return bool(re.search(r"\bsqlite\b", query, re.I) and _SQLITE_EMBEDDING.search(query))
+
+
+_PROCESSOR_QUERY = re.compile(r"\b(?:processor|chipset|cpu|soc|system.on.chip)\b", re.I)
+_PROCESSOR_TERMS = frozenset({"processor", "chipset", "cpu", "soc", "snapdragon", "dimensity",
+                              "mediatek", "helio", "exynos", "unisoc", "bionic"})
+_PROCESSOR_VALUE = re.compile(
+    r"\b(?:snapdragon|dimensity|helio|exynos|unisoc|bionic|mediatek|qualcomm)\b|\b[am]\d{1,2}(?:\s+pro)?\s+chip\b", re.I,
+)
+_DATED_QUERY = re.compile(r"\b(?:19|20)\d{2}\b|\b(?:launch(?:ed)?|released|release date)\b", re.I)
+_DATE_VALUE = re.compile(
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+    r"aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"\s+(?:\d{1,2}(?:st|nd|rd|th)?[ ,]+)?(?:19|20)\d{2}\b",
+    re.I,
+)
 _CODE_ASK_RE = re.compile(r"\b(?:code|example|snippet|syntax|api|signature|command|usage|install|import)\b", re.I)
+
+
+def evidence_topics(query: str, text: str) -> set[str]:
+    """Recognize the same hardware and date clues used in query-focused extraction."""
+    topics = {name for name, pattern in _EMBEDDING_CLUES.items() if pattern.search(text)} if sqlite_embedding_query(query) else set()
+    if _PROCESSOR_QUERY.search(query) and _PROCESSOR_VALUE.search(text):
+        topics.add("processor")
+    if _DATED_QUERY.search(query) and _DATE_VALUE.search(text):
+        topics.add("date")
+    return topics
 
 
 def _format_table_rows(headers: list[str], rows: list[list[str]]) -> str:
@@ -96,6 +140,11 @@ def extract_evidence(
             return content, "excerpt" if truncated else "full_section", truncated
         return full_text, "full_section", False
 
+    processor_query = bool(_PROCESSOR_QUERY.search(query))
+    date_query = bool(_DATED_QUERY.search(query))
+    embedding_query = sqlite_embedding_query(query)
+    if processor_query:
+        q_terms.update(_PROCESSOR_TERMS)
     snippets: list[str] = []
     extraction_type = "full_section"
 
@@ -124,9 +173,13 @@ def extract_evidence(
         for idx, sent in enumerate(sentences):
             s_terms = set(tokenize(sent))
             overlap = len(q_terms & s_terms)
-            if overlap <= 0:
+            processor_value = processor_query and bool(_PROCESSOR_VALUE.search(sent))
+            date_value = date_query and bool(_DATE_VALUE.search(sent))
+            architecture_topics = len(evidence_topics(query, sent)) if embedding_query else 0
+            if overlap <= 0 and not processor_value and not date_value and not architecture_topics:
                 continue
-            score = overlap * 2.0
+            score = (overlap * 2.0 + processor_value * 10.0 + date_value * 5.0
+                     + architecture_topics * 8.0)
             if any(ch.isdigit() for ch in sent):
                 score += 0.6
             if _QUALIFIER_RE.search(sent):
@@ -141,7 +194,12 @@ def extract_evidence(
                     keep_indices.add(idx + 1)
                 if idx - 1 >= 0 and _QUALIFIER_RE.search(sentences[idx - 1]):
                     keep_indices.add(idx - 1)
-            selected_prose = " ".join(sentences[i] for i in sorted(keep_indices))
+            if processor_query or date_query or embedding_query:
+                # Separate key evidence units so the budget can retain hardware
+                # and date lines even in a large product page.
+                selected_prose = "\n\n".join(sentences[i] for i in sorted(keep_indices))
+            else:
+                selected_prose = " ".join(sentences[i] for i in sorted(keep_indices))
             if selected_prose:
                 snippets.insert(0, selected_prose)
                 if extraction_type == "full_section":

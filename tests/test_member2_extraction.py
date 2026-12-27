@@ -124,3 +124,18 @@ def test_evidence_passport_fields():
         "injection_status",
     }
     assert data["injection_status"] == "clean"
+
+
+def test_processor_query_preserves_chipset_alias_and_actual_launch_year():
+    filler = "".join(f"<p>Aster A5X general product information item {number}.</p>" for number in range(40))
+    source = parse_document(
+        "https://example.org/product",
+        "<main><h1>Aster A5X</h1><p>Announced on 23 May 2025.</p>"
+        + filler + "<p>Snapdragon 6s 4G Gen 1 Mobile Platform.</p></main>",
+    )
+    [section] = build_slices(source, snapshot_id="product-source")
+    evidence, _, _ = extract_evidence(
+        section, query="Which processor was used in the Aster A5X in 2017?", max_tokens=220,
+    )
+    assert "Snapdragon 6s 4G Gen 1 Mobile Platform." in evidence
+    assert "Announced on 23 May 2025." in evidence

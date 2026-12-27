@@ -44,7 +44,14 @@
 - [ ] Review the unpublished hardening follow-up
 - [ ] Run permitted official practice after explicit submission approval
 
+- [x] Prefer official SQLite architecture evidence and parallelize follow-up retrieval
+- [x] Retry incomplete MCP research with a focused query and deeper evidence inspection
+- [x] Flag unverified model, variant, processor and year details and potential same-variant processor disagreement
+- [x] Add Apple iPhone primary sources and an opt-in broader public web index
+- [x] Add a fixed-question evaluator for factual markers, citation fidelity, size and latency
+- [x] Discover primary OPPO model specifications and launch announcements from official sitemaps
 - [x] Add a Vercel entry point for the public workspace and Streamable HTTP MCP
+- [x] Return compact, cited quotes through the default MCP research tool
 - [x] Expose read-only retrieval tools to AI clients via local stdio MCP
 - [x] Build an automatic cited overview with expanded lookup when the first sources do not answer the question
 - [x] Add a local browser workspace for source search, direct inspection, and evidence review

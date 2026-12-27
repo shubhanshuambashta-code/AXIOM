@@ -7,7 +7,7 @@ from typing import Any
 
 from axiom.extraction.document_parser import DocumentBlock, ParsedDocument
 from axiom.intelligence.token_budget import estimate_tokens
-from axiom.ranking import tokenize
+from axiom.ranking import VERSION_CONTEXT, tokenize, versions_in
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -183,12 +183,16 @@ def build_outline(
     ordered = list(slices)
     if query and query.strip():
         q_terms = set(tokenize(query))
+        requested_versions = versions_in(query) if VERSION_CONTEXT.search(query) else set()
         if q_terms:
             def score_slice(pair: tuple[int, DocumentSlice]) -> tuple[float, int]:
                 idx, sl = pair
                 title_hits = len(q_terms & set(tokenize(" ".join(sl.path))))
                 body_hits = len(q_terms & set(tokenize(sl.text[:3000])))
-                score = title_hits * 3.0 + body_hits * 1.0
+                score = title_hits * 3.0 + body_hits
+                if requested_versions:
+                    score += 8 * len(requested_versions & versions_in(sl.title))
+                    score += 5 * len(requested_versions & versions_in(sl.text[:3000]))
                 return (-score, idx)
 
             ordered = [sl for _, sl in sorted(enumerate(slices), key=score_slice)]
